@@ -16,6 +16,15 @@ deep=initial or '--deep' in sys.argv
 blocked_hosts=set()
 request_lock=Lock()
 
+def report_status(*parts):
+    # The packaged updater runs hidden and its inherited Windows code page
+    # can be unable to represent Russian source names. Logs must not abort it.
+    if sys.stdout is None:return
+    encoding=getattr(sys.stdout,'encoding',None) or 'utf-8'
+    line=' '.join(str(part) for part in parts)
+    try:print(line.encode(encoding,'backslashreplace').decode(encoding))
+    except (OSError,UnicodeError,ValueError):pass
+
 def get(url,key):
     if initial:return (cache/key).read_text('utf8')
     host=urlsplit(url).hostname
@@ -241,7 +250,7 @@ def collect(d):
                 status[key]=now
             except Exception as exc:
                 errors.append(key)
-                if sys.stdout:print(key,str(exc)[:100])
+                report_status(key,str(exc)[:100])
         for key,part in future.result():
             if part:merge(part);status[key]=now;farm_feeds_ok.add(key)
             else:errors.append(key)
@@ -292,6 +301,6 @@ def main():
     if not d['rows']:raise ValueError('no data')
     dest.parent.mkdir(parents=True,exist_ok=True)
     core.save(dest,json.dumps(d,ensure_ascii=False,separators=(',',':')))
-    if sys.stdout:print(len(d['rows']),len(d['stats']),len(d['ranges']),len(d['book']),d['errors'])
+    report_status(len(d['rows']),len(d['stats']),len(d['ranges']),len(d['book']),d['errors'])
 
 if __name__=='__main__':main()
