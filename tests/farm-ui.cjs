@@ -8,7 +8,7 @@ const vm = require('node:vm')
 const asset = file => fs.readFileSync(path.join(__dirname, '..', 'desktop', file), 'utf8')
 const seed = JSON.parse(asset('snapshot.json'))
 const nodes = Object.create(null)
-const get = id => nodes[id] ??= {innerHTML:'',textContent:'',open:false,scrollTop:0,showModal(){this.open=true},close(){this.open=false}}
+const get = id => nodes[id] ??= {innerHTML:'',textContent:'',open:false,scrollTop:0,querySelectorAll(){return []},showModal(){this.open=true},close(){this.open=false}}
 get('data').textContent = JSON.stringify(seed)
 const settings = new Map([
   ['oxy.cost','{"Медное":15}'],
@@ -42,8 +42,22 @@ for (let i=0;i<8;i++) {
 }
 run('nav(6)')
 assert.match(screen(), /Мой профиль/)
-assert.match(screen(), /Сборки для сравнения/)
+assert.match(screen(), /Сравнить с готовой сборкой/)
 assert.match(screen(), /Каталог/)
+assert.match(screen(), /Найти снасть/)
+assert.match(screen(), /Мои снасти/)
+assert.match(screen(), /<details class="box guide-settings" +ontoggle=/)
+assert.doesNotMatch(screen(), /Импорт локального JSON/)
+run(`guideProfile=MiniGuide.normalize({nick:'Рыбак',silver:2500,gear:[]});guideWriteGear({name:'Test FD420',role:'rod',method:'bottom'},1,true)`)
+run(`guideWriteGear({name:'Test FD420',role:'rod',method:'bottom'},2,true)`)
+assert.equal(run('guideProfile.gear.length'),1)
+assert.equal(run('guideProfile.gear[0].qty'),3)
+run(`guideWriteGear({name:'Test FD420',role:'rod',method:'bottom'},4,false)`)
+assert.equal(run('guideProfile.gear[0].qty'),4)
+assert.equal(run('read("miniGuide",{}).gear[0].qty'),4)
+assert.equal(run('guideProfile.nick'),'Рыбак')
+assert.equal(run('guideProfile.silver'),2500)
+
 assert.doesNotMatch(screen(),/<a\b[^>]*href=/i)
 run('editGuide("skills")')
 assert.match(screen(), /Спиннинговая ловля %/)
@@ -164,7 +178,7 @@ for(const filename of ['app.js','desktop/core.js','desktop/shell.js','desktop/co
   assert.doesNotMatch(fs.readFileSync(path.join(root,filename),'utf8'), /rf4db|2dba687e-86a3-4740-b63b-722315f6f4e2/i,filename)
 }
 const webNodes=Object.create(null)
-const getWeb=id=>webNodes[id]??={innerHTML:'',textContent:'',open:false,scrollTop:0,showModal(){this.open=true},close(){this.open=false}}
+const getWeb=id=>webNodes[id]??={innerHTML:'',textContent:'',open:false,scrollTop:0,querySelectorAll(){return []},showModal(){this.open=true},close(){this.open=false}}
 getWeb('data').textContent=fs.readFileSync(path.join(root,'reports.json'),'utf8')
 const webCtx=vm.createContext({document:{getElementById:getWeb},window:{scrollTo(){}},setInterval(){},
   localStorage:{getItem:k=>settings.get(k),setItem(){}}})

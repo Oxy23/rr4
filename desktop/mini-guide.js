@@ -1,5 +1,7 @@
 let guideProfile=MiniGuide.normalize(read('miniGuide',{}))
-let guideEditor=''
+let guideEditor='',guideAdvanced=false,guideManual=false,guideIdentityDraft=null
+let guideGearQuery='',guideGearRole='',guideGearLimit=12
+const guideFoldState={}
 let guidePrefill=null,guideCatalogFilter={q:'',role:'',limit:32}
 const GuideCatalog=typeof guideCatalogData!=='undefined'?guideCatalogData:{checked:'',coverage:[],items:[]}
 const guideCatalogItems=Array.isArray(GuideCatalog.items)?GuideCatalog.items:[]
@@ -28,6 +30,7 @@ function importGuide(form){
   for(const key of ['gear','offers','waters','sessions','comparisons'])if(keys.includes(key)&&!Array.isArray(d[key]))throw Error()
   if(keys.includes('skills')&&(!d.skills||typeof d.skills!=='object'||Array.isArray(d.skills)))throw Error()
   const merged={...guideProfile,...Object.fromEntries(keys.map(key=>[key,d[key]]))}
+  guideIdentityDraft=null
   guideProfile=MiniGuide.normalize(merged)
   guideSave()
  }catch{$('guide-import-error').textContent='Не удалось прочитать профиль. Используй формат Oxygen или поля из примера.'}
@@ -56,6 +59,7 @@ function guideCatalogUse(i,part){
  const item=guideCatalogItems[i]
  if(!item||!MiniGuide.roles[item.role])return
  if(part==='offers'&&(MiniGuide.number(item.price)===null||item.unavailable))return
+ if(part==='gear'){guideQuickAdd(i);$('guide-gear-search')?.scrollIntoView({block:'center'});return}
  guidePrefill={...item,part}
  guideEditor=part
  render()
@@ -104,7 +108,7 @@ function guideReferenceView(){
    (ref.custom?'Твой пример'+(ref.playerLevel?' · уровень игрока '+ref.playerLevel:' · уровень игрока не указан')+'.':
     'RF4MAP, сборка №'+ref.source+' · опубликованный ориентир за один комплект: '+guideMoney(ref.total)+'. Это требования к комплекту, не уровень игрока.')+'</p>'+
    table(['Снасть','Есть / нужно','Докупить','На недостающее'],lines)+
-   '<p>'+(c.unknown.length?'По известным ценам: '+guideMoney(c.subtotal)+'; полная сумма неизвестна.':
+   '<p>'+(c.unknown.length?'По известным ценам: '+guideMoney(c.subtotal)+'; полная сумма неизвестна':
    'На недостающее: '+guideMoney(c.subtotal)+(c.need===null?'':' · сверх твоего баланса '+guideMoney(c.need)))+
    (c.copies>1?' · удилище и катушка посчитаны на '+c.copies+' комплекта, расходники на складе проверь отдельно.':'. Неуказанные расходники и поездки не посчитаны.')+'</p></details>'
  }).join('')
@@ -148,9 +152,16 @@ function guideSave(){
 function saveGuideIdentity(form){
  const v=guideValues(form)
  const level=MiniGuide.integer(v.level,1,999),silver=MiniGuide.number(v.silver)
- if(level===null||silver===null){$('guide-identity-error').textContent='Укажи уровень целым числом и сумму серебра, даже если на балансе ноль.';return false}
- Object.assign(guideProfile,{nick:v.nick,level,silver,method:v.method})
- guideSave()
+ if((v.level.trim()&&level===null)||(v.silver.trim()&&silver===null)){
+  $('guide-identity-error').textContent='Уровень должен быть целым числом, серебро — числом не меньше нуля.'
+  return false
+ }
+ Object.assign(guideProfile,{nick:v.nick,level,silver})
+ guideIdentityDraft=null
+ save('miniGuide',guideProfile=MiniGuide.normalize(guideProfile))
+ guideProfileLabel()
+ guideRefreshAdvice()
+ $('guide-identity-error').textContent='Сохранено'
  return false
 }
 function editGuide(part){
@@ -167,7 +178,11 @@ function guideAdd(form,part){
  else if(part==='gear'){
   const qty=integer('qty',1,99)
   if(qty===null||!MiniGuide.roles[v.role])msg='Укажи тип снасти и количество от 1 до 99.'
-  else guideProfile.gear.unshift({name,method,role:v.role,qty})
+  else{
+   guideWriteGear({name,method,role:v.role},qty,true,'guide-manual-error')
+   if(!$('guide-manual-error').textContent){form.elements.name.value='';form.elements.qty.value='1';form.elements.name.focus()}
+   return false
+  }
  }else if(part==='offers'){
   const price=value('price'),level=integer('level',1,999)
   if(price===null||!MiniGuide.roles[v.role]||(v.level.trim()&&level===null))msg='Укажи цену из магазина. Если уровень неизвестен, оставь поле пустым.'
@@ -189,7 +204,7 @@ function guideAdd(form,part){
   if(minutes===null||gross===null||cost===null)msg='Нужны 20–360 минут, вся выручка и расходы за сессию. Если расходов не было, введи 0.'
   else guideProfile.sessions.unshift({name,method,minutes,gross,cost,t:Math.floor(now())})
  }
- if(msg){$('guide-editor-error').textContent=msg;return false}
+ if(msg){$(part==='gear'?'guide-manual-error':'guide-editor-error').textContent=msg;return false}
  guidePrefill=null
  guideSave()
  return false
@@ -209,7 +224,7 @@ function guideGoWater(name){
 }
 function guideEditorView(){
  const active=guideEditor,p=guideProfile,modes=Object.entries(MiniGuide.methods).map(([k,v])=>[k,v.label])
- const menu=[['gear','Мои снасти'],['offers','Покупки'],['waters','Доступные водоёмы'],['sessions','Мои сессии'],['skills','Навыки'],['transfer','Импорт профиля'],['catalog','Каталог'],['comparisons','Сборка знакомого']]
+ const menu=[['offers','Покупки'],['waters','Доступные водоёмы'],['sessions','Мои сессии'],['skills','Навыки'],['transfer','Импорт профиля'],['catalog','Каталог'],['comparisons','Сборка знакомого']]
  const tabs='<div class="guide-edit-tabs">'+menu.map(([key,title])=>btn(title+(Array.isArray(p[key])?' · '+p[key].length:''),call('editGuide',key),active===key?'primary':'')).join('')+'</div>'
  if(!menu.some(x=>x[0]===active))return tabs
  if(active==='catalog')return tabs+guideCatalogView()
@@ -229,22 +244,19 @@ function guideEditorView(){
   '<datalist id="guide-waterlist">'+waters.map(s=>'<option value="'+e(s)+'"></option>').join('')+'</datalist>':
   guideInput('Название модели или комплекта','name',pre.name,'required maxlength="96"')
  let controls=guideSelect('Способ ловли','method',modes,p.method)+itemName
- if(active==='gear')controls+=guideSelect('Компонент','role',roles,pre.role)+guideInput('Количество','qty','1','inputmode="numeric" required')
  if(active==='offers')controls+=guideSelect('Компонент','role',roles,pre.role)+guideInput('Цена или ориентир, серебро','price',pre.price,'inputmode="decimal" required')+
    guideInput('Минимальный уровень','level',pre.level,'inputmode="numeric" placeholder="Если известен"')
  if(active==='waters')controls+=guideInput('Свои расходы за час','cost','','inputmode="decimal" placeholder="0 или не знаю"')
  if(active==='sessions')controls+=guideInput('Минут в реальном времени','minutes','','inputmode="numeric" required')+
    guideInput('Вся выручка','gross','','inputmode="decimal" required')+guideInput('Расходы за сессию','cost','','inputmode="decimal" required')
  const help={
-  gear:'Укажи только снасть, которую реально можно поставить для выбранного способа. Поводок с крючком можно записать одним комплектом.',
   offers:'Перепиши цену и требования из игрового магазина. Кнопка «Добавить» здесь сохраняет цель, а не покупает.',
   waters:'Добавь только водоёмы, куда у тебя сейчас есть доступ. Расходы за час нужны, чтобы пересчитать чужую выручку в твою оценку прибыли.',
   sessions:'Записывай свои выходы даже с нулевой выручкой. Для оценки нужны хотя бы три сессии на одном водоёме с одним способом ловли.'
  }
  const lines=p[active].map((x,i)=>{
   const mode=MiniGuide.methods[x.method].label
-  const text=active==='gear'?MiniGuide.roles[x.role]+' × '+x.qty+' · '+mode:
-    active==='offers'?guideMoney(x.price)+' · '+(x.level===null?'Уровень неизвестен':'С уровня '+x.level)+' · '+mode:
+  const text=active==='offers'?guideMoney(x.price)+' · '+(x.level===null?'Уровень неизвестен':'С уровня '+x.level)+' · '+mode:
     active==='waters'?'Расходы в час: '+guideMoney(x.cost)+' · '+mode:
     x.minutes+' мин · '+guideMoney(x.gross-x.cost)+' чистыми · '+mode
   return '<div class="item line"><div><b>'+e(x.name)+'</b><small>'+e(text)+'</small></div>'+
@@ -291,20 +303,209 @@ function guideFarms(kit,p){
    '</div>'+btn('Отчёты',call('guideGoWater',w.name),'link')+'</div>'
  }).join('')+'<p>Оценка не обещает клёв: берём среднюю часть разброса между сессиями. Свои и публичные выезды не смешиваем.</p>'
 }
-function miniGuideScreen(){
- const p=guideProfile,kit=MiniGuide.equipment(p)
+// Keep search and quantity editing in place without rebuilding the profile form.
+const guideGearIndex=guideCatalogItems.map((item,i)=>({
+ item,i,search:MiniGuide.key([item.name,item.kind,...(Array.isArray(item.aliases)?item.aliases:[])].join(' ')),
+ name:MiniGuide.key(item.name),model:MiniGuide.modelKey(item.name)
+})).filter(x=>Object.hasOwn(MiniGuide.roles,x.item.role))
+function guideGearResults(){
+ const tokens=guideGearQuery.trim().split(/\s+/).map(MiniGuide.key).filter(Boolean)
+ if(!tokens.length&&!guideGearRole)return []
+ const exact=MiniGuide.key(guideGearQuery)
+ return guideGearIndex.filter(x=>(!guideGearRole||x.item.role===guideGearRole)&&tokens.every(t=>x.search.includes(t)))
+  .sort((a,b)=>(b.name===exact||b.model===exact)-(a.name===exact||a.model===exact))
+}
+function guideSearchInput(value){
+ guideGearQuery=value
+ guideGearLimit=12
+ guideRefreshGear(false)
+}
+function guideSearchRole(value){
+ guideGearRole=value
+ guideGearLimit=12
+ guideRefreshGear(false)
+}
+function guideSearchEnter(event){
+ if(event.key!=='Enter'||event.isComposing)return
+ event.preventDefault()
+ const rows=guideGearResults(), q=MiniGuide.key(guideGearQuery)
+ const exact=q?rows.filter(x=>x.name===q||x.model===q):[]
+ if(rows.length===1||exact.length===1)guideQuickAdd((exact[0]??rows[0]).i)
+}
+function guideGearMatchesHTML(){
+ const rows=guideGearResults()
+ if(!rows.length)return (guideGearQuery.trim()||guideGearRole)?'<p class="guide-muted">Ничего не найдено. Проверь название или добавь снасть вручную ниже.</p>':''
+ const owned=new Map(guideProfile.gear.map(x=>[MiniGuide.sku(x),x.qty]))
+ return '<div class="guide-results">'+rows.slice(0,guideGearLimit).map(({item,i})=>{
+  const count=owned.get(MiniGuide.sku({...item,method:guideProfile.method}))||0
+  return '<div class="guide-gear-row"><div><strong>'+e(item.name)+'</strong><small>'+
+   e(item.kind||MiniGuide.roles[item.role])+(count?' · в списке: '+count:'')+'</small></div>'+
+   '<button type="button" class="guide-add" onclick="guideQuickAdd('+i+')" aria-label="'+e('Добавить '+item.name)+'">+ Добавить</button></div>'
+ }).join('')+'</div><small class="guide-muted">Показано '+Math.min(rows.length,guideGearLimit)+' из '+rows.length+'</small>'+
+ (rows.length>guideGearLimit?btn('Ещё модели','guideGearLimit+=12;guideRefreshGear(false);document.querySelectorAll(".guide-add")[guideGearLimit-12]?.focus()'):'')
+}
+function guideGearOwnedHTML(){
+ const gear=guideProfile.gear.map((item,i)=>({item,i})).filter(({item})=>item.method===guideProfile.method)
+ const count=gear.reduce((n,{item})=>n+item.qty,0)
+ return '<h3>В списке <span>'+gear.length+' моделей · '+count+' шт.</span></h3>'+
+ (!gear.length?'<p class="guide-muted">Список пока пуст. Найди модель выше и нажми «Добавить».</p>':
+ '<div class="guide-owned-list">'+gear.map(({item,i})=>
+  '<div class="guide-gear-row"><div><strong>'+e(item.name)+'</strong><small>'+e(MiniGuide.roles[item.role])+'</small></div>'+
+  '<div class="guide-qty">'+
+   '<button type="button" aria-label="'+e('Уменьшить количество: '+item.name)+'" id="guide-less-'+i+'" onclick="guideAdjustGear('+i+',-1,this.id)" '+(item.qty===1?'disabled':'')+'>−</button>'+
+   '<input type="number" min="1" max="99" step="1" inputmode="numeric" id="guide-qty-'+i+'" aria-label="'+e('Количество: '+item.name)+
+   '" value="'+item.qty+'" onchange="guideSetGear('+i+',this)" onkeydown="if(event.key===&quot;Enter&quot;){event.preventDefault();this.blur()}">'+
+   '<button type="button" aria-label="'+e('Увеличить количество: '+item.name)+'" id="guide-more-'+i+'" onclick="guideAdjustGear('+i+',1,this.id)" '+(item.qty===99?'disabled':'')+'>+</button>'+
+   '<button type="button" class="guide-remove" title="Убрать из списка" aria-label="'+e('Убрать '+item.name)+'" onclick="guideDeleteGear('+i+')">×</button></div></div>'
+ ).join('')+'</div>')
+}
+function guideRefreshGear(includeOwned=true){
+ if($('guide-gear-matches'))$('guide-gear-matches').innerHTML=guideGearMatchesHTML()
+ if(includeOwned&&$('guide-gear-owned'))$('guide-gear-owned').innerHTML=guideGearOwnedHTML()
+}
+function guideRefreshAdvice(){
+ const advice=$('guide-advice')
+ if(advice){for(const node of advice.querySelectorAll('details[data-guide-fold]'))guideFoldState[node.dataset.guideFold]=node.open
+  advice.innerHTML=guideAdviceHTML()}
+}
+function guideGearStatus(message){
+ const el=$('guide-gear-status')
+ if(el)el.textContent=message
+}
+function guideWriteGear(item,value,add,errorId){
+ const existing=guideProfile.gear.find(x=>MiniGuide.sku(x)===MiniGuide.sku(item))
+ const limit=(message)=>{
+  const error=errorId&&$(errorId)
+  if(error)error.textContent=message
+  else guideGearStatus(message)
+  return false
+ }
+ if(!existing&&guideProfile.gear.length>=120)return limit('В профиле уже 120 позиций. Убери ненужную, чтобы добавить новую.')
+ const qty=(add?existing?.qty||0:0)+value
+ if(!MiniGuide.integer(qty,1,99))return limit('Для одной модели можно указать от 1 до 99 штук.')
+ if(existing)existing.qty=qty
+ else guideProfile.gear.unshift({...item,qty})
+ guideProfile=MiniGuide.normalize(guideProfile)
+ save('miniGuide',guideProfile)
+ guideRefreshGear()
+ guideRefreshAdvice()
+ if(errorId&&$(errorId))$(errorId).textContent=''
+ guideGearStatus(item.name+' · '+qty+' шт. сохранено')
+ return false
+}
+function guideQuickAdd(i){
+ const item=guideCatalogItems[i]
+ if(!item||!Object.hasOwn(MiniGuide.roles,item.role))return
+ guideWriteGear({name:item.name,role:item.role,method:guideProfile.method},1,true)
+ const q=$('guide-gear-search')
+ if(q){q.focus({preventScroll:true});q.select()}
+}
+function guideSetGear(i,input){
+ const item=guideProfile.gear[i],qty=MiniGuide.integer(input.value,1,99)
+ if(!item)return
+ if(qty===null){input.value=item.qty;guideGearStatus('Укажи целое количество от 1 до 99.');return}
+ if(qty!==item.qty){
+  // Typing the quantity must not remove the next button before its click fires.
+  item.qty=qty
+  save('miniGuide',guideProfile)
+  const less=$('guide-less-'+i),more=$('guide-more-'+i)
+  if(less)less.disabled=qty===1
+  if(more)more.disabled=qty===99
+  const label=document.querySelector('#guide-gear-owned h3 span')
+  const rows=guideProfile.gear.filter(x=>x.method===guideProfile.method)
+  if(label)label.textContent=rows.length+' моделей · '+rows.reduce((n,x)=>n+x.qty,0)+' шт.'
+  guideRefreshGear(false)
+  guideRefreshAdvice()
+  guideGearStatus(item.name+' · '+qty+' шт. сохранено')
+ }
+ input.value=qty
+}
+function guideAdjustGear(i,delta,focusId){
+ const item=guideProfile.gear[i]
+ if(!item)return
+ guideWriteGear(item,item.qty+delta,false)
+ const target=$(focusId)
+ if(target&&!target.disabled)target.focus({preventScroll:true})
+ else $('guide-qty-'+i)?.focus({preventScroll:true})
+}
+function guideDeleteGear(i){
+ const item=guideProfile.gear[i]
+ if(!item||item.method!==guideProfile.method)return
+ guideProfile.gear.splice(i,1)
+ save('miniGuide',guideProfile)
+ guideRefreshGear()
+ guideRefreshAdvice()
+ guideGearStatus(item.name+' убрано из списка')
+ $('guide-gear-search')?.focus({preventScroll:true})
+}
+function guideChangeMethod(method){
+ if(!Object.hasOwn(MiniGuide.methods,method))return
+ guideProfile.method=method
+ save('miniGuide',guideProfile)
+ guideRefreshGear()
+ guideRefreshAdvice()
+ guideGearStatus('')
+ const form=document.querySelector('.guide-manual-form')
+ if(form)form.elements.method.value=method
+}
+function guideEditIdentity(form){
+ guideIdentityDraft=guideValues(form)
+ $('guide-identity-error').textContent=''
+}
+function guideManualForm(){
+ const roles=Object.entries(MiniGuide.roles)
+ return '<form class="guide-form guide-manual-form" onsubmit="return guideAdd(this,\'gear\')">'+
+ '<input type="hidden" name="method" value="'+e(guideProfile.method)+'">'+
+ guideInput('Название снасти','name','','required maxlength="96"')+
+ guideSelect('Тип','role',roles)+
+ guideInput('Сколько','qty','1','inputmode="numeric" required')+guideSubmit('Добавить вручную')+
+ '<p id="guide-manual-error" class="guide-error" role="status"></p></form>'
+}
+function guideGearView(){
  const modes=Object.entries(MiniGuide.methods).map(([k,v])=>[k,v.label])
- const trained=Object.entries(p.skills).filter(([k])=>['float','spin','bottom','sea'].includes(k)).sort((a,b)=>b[1]-a[1])[0]
- const profile='<form class="guide-form" onsubmit="return saveGuideIdentity(this)">'+guideInput('Ник','nick',p.nick,'maxlength="40"')+
-  guideInput('Уровень','level',p.level,'inputmode="numeric" required')+guideInput('Серебро сейчас','silver',p.silver,'inputmode="decimal" required')+
-  guideSelect('Что собираем','method',modes,p.method)+guideSubmit('Пересчитать')+
-  '<p id="guide-identity-error" class="guide-error" role="status"></p></form><small>Профиль хранится на этом ПК. Логин и пароль от игры не нужны.</small>'+(Object.keys(p.skills).length?'<div class="guide-kit">'+Object.entries(p.skills).map(([k,v])=>'<small>'+e(MiniGuide.skills[k])+' · '+num(v)+'%</small>').join('')+'</div>':'')
- return '<div class="guide-grid">'+box('Мой профиль',profile)+
-  box('Чего не хватает', '<p>'+e(MiniGuide.methods[p.method].why)+'</p>'+(trained?'<small>По введённым навыкам сильнее всего сейчас: '+e(MiniGuide.skills[trained[0]])+' · '+num(trained[1])+'%.</small>':'')+'<div class="guide-kit">'+
-    Object.entries(MiniGuide.roles).map(([k,v])=>{
-     const list=kit.have.filter(x=>x.role===k)
-     return '<span class="'+(list.length?'up':'gold')+'">'+e(v)+': '+e(list.length?list.map(x=>x.name+(x.qty>1?' ×'+x.qty:'')).join(', '):'не отмечено')+'</span>'
-    }).join('')+'</div><small>Совместимость отмечаешь при добавлении. Сверяй крепление катушки, тест и прочность в самой игре.</small>')+
-  box('Что купить',guideShopping(kit,p))+box('Где и сколько копить',guideFarms(kit,p))+'</div>'+box('Сборки для сравнения',guideReferenceView())+
-  box('Мои данные',guideEditorView())
+ const roleLabels=[['','Все типы'],['rod','Удилища'],['reel','Катушки'],['line','Лески и шнуры'],['end','Крючки и поводки'],['rig','Оснастки и наживки']]
+ return '<div class="guide-pickers"><label>Способ ловли<select id="guide-method" onchange="guideChangeMethod(this.value)">'+
+ modes.map(([value,label])=>'<option value="'+e(value)+'" '+(guideProfile.method===value?'selected':'')+'>'+e(label)+'</option>').join('')+'</select></label>'+
+ '<label class="guide-search-label">Найти снасть<input type="search" id="guide-gear-search" value="'+e(guideGearQuery)+'" maxlength="90" autocomplete="off" placeholder="Например, Fortuna FD420" oninput="guideSearchInput(this.value)" onkeydown="guideSearchEnter(event)"></label>'+
+ '<label>Тип снасти<select id="guide-gear-role" onchange="guideSearchRole(this.value)">'+roleLabels.map(([value,label])=>'<option value="'+e(value)+'" '+(guideGearRole===value?'selected':'')+'>'+e(label)+'</option>').join('')+'</select></label></div>'+
+ '<div id="guide-gear-matches">'+guideGearMatchesHTML()+'</div><p id="guide-gear-status" class="guide-muted" role="status"></p>'+
+ '<details class="guide-manual" '+(guideManual?'open':'')+' ontoggle="guideManual=this.open"><summary>Нет в каталоге? Добавить вручную</summary>'+guideManualForm()+'</details>'+
+ '<div id="guide-gear-owned">'+guideGearOwnedHTML()+'</div>'
+}
+function guideFoldBody(id){
+ const p=guideProfile
+ if(id==='reference')return guideReferenceView()
+ if(id==='shopping')return guideShopping(MiniGuide.equipment(p),p)
+ return guideFarms(MiniGuide.equipment(p),p)
+}
+function guideFoldToggle(node){
+ if(!node.isConnected)return
+ const id=node.dataset.guideFold
+ guideFoldState[id]=node.open
+ const body=node.lastElementChild
+ if(node.open&&!body.hasChildNodes())body.innerHTML=guideFoldBody(id)
+}
+function guideFold(id,label){
+ return '<details class="guide-fold" data-guide-fold="'+id+'" '+(guideFoldState[id]?'open':'')+
+  ' ontoggle="guideFoldToggle(this)"><summary>'+e(label)+'</summary><div>'+(guideFoldState[id]?guideFoldBody(id):'')+'</div></details>'
+}
+function guideAdviceHTML(){
+ const p=guideProfile,kit=MiniGuide.equipment(p)
+ return '<p>'+(kit.missing.length?'В списке не отмечено: '+e(kit.missing.map(k=>MiniGuide.roles[k]).join(', '))+'.':
+  'Для этого способа все основные типы снастей отмечены.')+'</p>'+
+ guideFold('reference','Сравнить с готовой сборкой')+
+ guideFold('shopping','Что купить')+
+ guideFold('farms','Где и сколько копить')
+}
+function miniGuideScreen(){
+ const p=guideIdentityDraft||guideProfile
+ const profile='<form class="guide-form guide-identity" oninput="guideEditIdentity(this)" onsubmit="return saveGuideIdentity(this)">'+
+  guideInput('Ник','nick',p.nick,'maxlength="40" placeholder="Как тебя называть"')+
+  guideInput('Уровень','level',p.level,'inputmode="numeric" placeholder="Не указан"')+
+  guideInput('Серебро сейчас','silver',p.silver,'inputmode="decimal" placeholder="Не указано"')+guideSubmit('Сохранить')+
+  '<p id="guide-identity-error" class="guide-error" role="status"></p></form>'
+ return '<div class="guide-profile-page">'+box('Мой профиль',profile)+
+  '<div class="guide-dashboard">'+box('Мои снасти',guideGearView())+
+  '<div class="guide-secondary">'+box('Подсказки по снастям','<div id="guide-advice">'+guideAdviceHTML()+'</div>')+
+  '<details class="box guide-settings" '+(guideAdvanced?'open':'')+' ontoggle="guideAdvanced=this.open"><summary>Ещё настройки</summary>'+guideEditorView()+'</details></div></div></div>'
 }
