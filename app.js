@@ -15,8 +15,6 @@ function read(k,d){try{return JSON.parse(localStorage.getItem('oxy.'+k))??d}catc
 function save(k,d){try{localStorage.setItem('oxy.'+k,JSON.stringify(d))}catch{alert('Браузер запрещает хранение. Изменения действуют до закрытия страницы.')}}
 const sea='Норвежское море',map='https://rf4map.ru/',ft='https://rr4farmtrof.com/pages/knowledge-base/fish-weight.php'
 const unique=a=>[...new Set(a)],group=(a,fn)=>{const m=new Map;for(const x of a){let k=fn(x);if(k){if(!m.has(k))m.set(k,[]);m.get(k).push(x)}}return [...m].sort((a,b)=>b[1].length-a[1].length)}
-const profiles={'Медное':'Донная 100% · 3 × Fortuna Carp 360XH, 2 × Venga 10000. Для сравнения закорма есть Fortuna Spod.','Янтарное':'Донная 100% · Fortuna Carp 360XH, Venga 10000, прикормка 100%.','Ахтуба':'Спиннинг 94,7% · 2 × Super Duty S88XH (25–100 г), Ultima S-M87H (7–30 г), 2 × Venga 10000.',[sea]:'Море 90,7% · Poseidon Sensi 88-50190 (50–190 г), Poseidon 80-050 (200–1400 г). Катушки в запасе — Overlord 88 и Тайга 40 2С.','Ладожское озеро':'Для поплавка есть Rebellion Match, навык 64,2%. Для спиннинга — Ultima S-M87H, навык 94,7%.'}
-const gear=l=>profiles[l]||'Донная 100% · 3 × Model Two FD420H. Спиннинг 94,7% · Ultima S-M87H и 2 × Super Duty S88XH.'
 const lakes=unique(D.w.flatMap(r=>r[3]).concat(D.rows.map(x=>x.lake))).sort((a,b)=>a.localeCompare(b,'ru'))
 let rows=[],duplicates=0
 for(const x of D.rows){
@@ -117,7 +115,7 @@ function rares(){
  let posts=recent(rows,72).filter(x=>norm(x.fish)===norm(f)&&(!lake||lake===x.lake)),st=D.stats.filter(x=>norm(x[0])===norm(f)&&(!lake||lake===x[1]))
  return {f,t,w,ls,n:posts.length,m:Math.max(0,...st.map(x=>x[4])),r:posts.filter(x=>x.rare).length}
  }).filter(x=>(!lake||x.ls.includes(lake))&&norm(x.f).includes(norm(q))&&(!rareOnly||goals.includes(x.f))).sort((a,b)=>done.includes(a.f)-done.includes(b.f)||b.r-a.r||b.n-a.n||b.m/b.w-a.m/a.w)
- return rareSignal(lake)+box('Охота за «синяком» · '+a.length,'<p>Целей — '+goals.length+' · отмечено видов — '+done.length+'. В профиле 3 редких трофея, их виды неизвестны. Отметь вручную. Сначала идут явные упоминания редкого трофея, затем число публикаций.</p><small>'+link(ft,'Пороги ФармТроф')+' · кг. Максимум за сутки по доступным рекордам RF4MAP округлён. Прочерк означает отсутствие данных.</small>'+
+ return rareSignal(lake)+box('Охота за «синяком» · '+a.length,'<p>Целей — '+goals.length+' · отмечено видов — '+done.length+'. Сначала идут явные упоминания редкого трофея, затем число публикаций.</p><small>'+link(ft,'Пороги ФармТроф')+' · кг. Максимум за сутки по доступным рекордам RF4MAP округлён. Прочерк означает отсутствие данных.</small>'+
  table(['Вид','Трофей','Редкий','Макс.','За 72 ч','Статус'],a.map(({f,t,w,ls,n,m,r})=>[btn(f,call('fishInfo',f),'link')+'<small>'+e(ls.slice(0,2).join(', '))+(ls.length>2?' +'+(ls.length-2):'')+'</small>',num(t),'<b class="blue">'+num(w)+'</b>',m?'<span class="'+(m>=w?'blue':'')+'">'+num(m)+'</span>':'—',n+(r?' ★':''),btn(goals.includes(f)?'★':'☆',call('toggleGoal',f),goals.includes(f)?'active':'')+' '+btn(done.includes(f)?'✓':'Взял',call('toggleDone',f),done.includes(f)?'active':'')])))
 }
 function toggleGoal(f){goals=goals.includes(f)?goals.filter(x=>x!==f):[...goals,f];save('goals',goals);render()}
@@ -160,7 +158,7 @@ function contest(){
 }
 function addCatch(){let x=+$('catch').value;if(Number.isSafeInteger(x)&&x>0){eventData.catches.push(x);save('event',eventData);render();$('catch').focus()}}
 function about(){
- show('<h2>OxyGen1um · уровень 40</h2><p>Донная 100% · спиннинг 94,7% · море 90,7% · поплавок 64,2%. Мастер морской ловли в отвес 3 ранга.</p><p>'+gear(sea)+' '+gear('Медное')+' '+gear('Ахтуба')+'</p><h3>Как обновить</h3><p>Запусти «Обновить.cmd» в папке приложения. Он скачает открытые страницы и откроет новую сводку. Для офлайн-просмотра открой Oxygen.html. Цены обновляются отдельно кнопкой «Вставить рейтинг» в разделе «Фарм».</p>'+
+ show('<h2>Источники и обновления</h2><h3>Как обновить</h3><p>Запусти «Обновить.cmd» в папке приложения. Он скачает открытые страницы и откроет новую сводку. Для офлайн-просмотра открой Oxygen.html.</p>'+
  table(['Источник','Успешная загрузка, МСК'],Object.entries(D.sources).map(([k,t])=>[link({'Перчик':'https://t.me/s/rr4pepper','RF4MAP':map+'points','Рекорды':map+'statistics','ФармТроф':ft,'Море':map+'location/17'}[k],k),fmt(t)]))+
  '<p>'+D.rows.length+' записей в локальном архиве, объединено возможных дублей — '+duplicates+'. Сравниваются рыба, место и время в двух источниках. Дубли и пропуски возможны. RF4MAP показывает лишь часть публикаций по точке. Активность авторов не измеряет вероятность поклёвки.</p><h3>Дополнительная проверка</h3><p>'+link('https://rf4game.ru/records/','Официальные рекорды')+' · '+link('https://rf4game.ru/news/','Обновления')+' · '+link('https://rf4game.ru/forum/','Форум')+' · '+link('https://rf4game.ru/rules/','Правила')+'</p><p>Независимый локальный справочник. Нет доступа к игре, экрану, управлению, файлам клиента или аккаунту. Официального одобрения нет. Можно обновлять перед запуском игры. Пометки хранятся в этом браузере для этого файла.</p>')
 }

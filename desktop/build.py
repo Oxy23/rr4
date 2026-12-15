@@ -1,4 +1,4 @@
-import html,os,subprocess,shutil,sys,json
+import html,os,subprocess,shutil,sys
 from pathlib import Path
 from PIL import Image,ImageDraw
 base=Path(__file__).resolve().parent
@@ -16,7 +16,7 @@ shutil.copyfile(base/'snapshot.json',app/'snapshot.json')
 shutil.copyfile(base/'guide.txt',out/'Справка.txt')
 shutil.copyfile(base/'sources.txt',out/'Источники.txt')
 s=(root/'app.html').read_text('utf8')
-s=s.replace('OXYGEN','Oxygen').replace('РУССКАЯ РЫБАЛКА 4','Desktop').replace('stroke="#62e6c6"','stroke="currentColor"').replace('Ур. 40　 /　Снасти и данные ↗','Ур. 40 · Мои снасти')
+s=s.replace('OXYGEN','Oxygen').replace('РУССКАЯ РЫБАЛКА 4','Desktop').replace('stroke="#62e6c6"','stroke="currentColor"')
 s=s.replace("img-src data:;", "img-src data: https://albums.oxygen.example https://*.telesco.pe https://*.telegram-cdn.org https://*.vkuserphoto.ru https://*.userapi.com;")
 s=s.replace('<footer>',"""<footer><button id="guideButton" onclick="help()">Как пользоваться</button><small>Автообновление каждые 30 мин</small><small id="status" aria-live="polite"></small>""")
 s=s.replace('<small id="cap"></small><h1 id="title"></h1>','<h1 id="title"></h1><small id="cap"></small>').replace('<button onclick="about()" id="update"></button>','<div class="cmds"><button onclick="about()" id="update"></button><button onclick="sync()" id="sync">Обновить</button></div>')
@@ -28,22 +28,9 @@ for section in guide.split('\n\n')[2:]:
     title,*lines=section.splitlines()
     parts.append('<h3>'+html.escape(title)+'</h3>'+''.join('<p>'+html.escape(line)+'</p>' for line in lines))
 s=s.replace('<dialog id="modal">','<template id="guide">'+''.join(parts)+'</template><dialog id="modal">')
-s=s.replace('<button onclick="about()"><b>OxyGen1um</b><small>Ур. 40 · Мои снасти</small></button>',
- '<button onclick="nav(6)" aria-label="Открыть профиль"><b id="guide-nick">Мой профиль</b><small id="guide-level">Локальный мини-гайд</small></button>')
-s=s.replace('/*STYLE*/','\n'.join(path.read_text('utf8') for path in [root/'style.css',base/'theme.css',base/'mini-guide.css']))
-catalog_file=base/'guide-catalog.json'
-catalog=json.loads(catalog_file.read_text('utf8')) if catalog_file.is_file() else {}
-reel_sizes=json.loads((base/'guide-reel-sizes.json').read_text('utf8'))
-reel_prefix='https://rf4map.ru/gear/reels/'
-for item in catalog.get('items',[]):
-    if item.get('role')=='reel' and item.get('source','').startswith(reel_prefix):
-        size=reel_sizes.get(item['source'][len(reel_prefix):])
-        if size:
-            item['size']=size
-
-catalog_js=json.dumps(catalog,ensure_ascii=False,separators=(',',':')).replace('<',r'\u003c')
-s=s.replace('/*SCRIPT*/','const guideCatalogData='+catalog_js+';\n'+'\n'.join((base/name).read_text('utf8') for name in
-    ('core.js','mini-guide-model.js','guide-reference.js','mini-guide.js','recent-points.js','shell.js')))
+s=s.replace('/*STYLE*/','\n'.join(path.read_text('utf8') for path in [root/'style.css',base/'theme.css']))
+s=s.replace('/*SCRIPT*/','\n'.join((base/name).read_text('utf8') for name in
+    ('core.js','recent-points.js','shell.js')))
 s=s.replace('/*DATA*/',(base/'snapshot.json').read_text('utf8').replace('<',r'\u003c'))
 (app/'index.html').write_text(s,'utf8')
 im=Image.new('RGBA',(256,256))

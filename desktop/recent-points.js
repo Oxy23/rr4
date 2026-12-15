@@ -1,4 +1,5 @@
 // The feed is a read-only view over the loaded public archive, never the farm ranking.
+const recentFishingPointLimit=35
 function latestFishingPoints(sourceRows, asof) {
  const cutoff=Number.isFinite(asof)&&asof>0?asof:Math.floor(Date.now()/1000)
  const source=Array.isArray(sourceRows)?sourceRows:[]
@@ -16,7 +17,7 @@ function latestFishingPoints(sourceRows, asof) {
   ids.add(r.id)
   if(post)posts.add(post)
   result.push(r)
-  if(result.length===20)break
+  if(result.length===recentFishingPointLimit)break
  }
  return result
 }
@@ -32,7 +33,7 @@ function recentPointsScreen(){
   btn('Открыть публикацию',call('openFishingPointReport',r.id),'link')+'</article>').join('')
  return '<section id="recent-points" class="box"><h2>Точки ловли</h2>'+
   '<p class="dim">Последние публикации сообществ, от новых к старым. Без отбора по фарму и трофеям.</p>'+
-  '<p><small>Публикаций: '+points.length+' (до 20)'+current+'</small></p>'+
+  '<p><small>Публикаций: '+points.length+' (до '+recentFishingPointLimit+')'+current+'</small></p>'+
   (cards||'<div class="empty">В загруженном архиве пока нет публикаций с датой.</div>')+'</section>'
 }
 

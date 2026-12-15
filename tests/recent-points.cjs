@@ -15,9 +15,11 @@ const ctx = vm.createContext({
  localStorage:{getItem(){return null},setItem(){}}
 })
 const run = code => vm.runInContext(code, ctx)
-run(['core.js','guide-reference.js','mini-guide-model.js','mini-guide.js','recent-points.js','shell.js'].map(asset).join('\n'))
+run(['core.js','recent-points.js','shell.js'].map(asset).join('\n'))
 receive('seed')
-assert.equal(run('latestFishingPoints(D.rows,D.asof).length'),20)
+assert.equal(run('latestFishingPoints(D.rows,D.asof).length'),35)
+assert.equal(run('latestFishingPoints(Array.from({length:36},(_,i)=>({id:String(i),t:i+1})),40).at(-1).id'), '1')
+assert.match(run('recentPointsScreen()'), /Публикаций: 35 \(до 35\)/)
 assert.equal(run('latestFishingPoints(D.rows,D.asof).every((p,i,a)=>!i||a[i-1].t>=p.t)'),true)
 assert.equal(run('latestFishingPoints(D.rows,D.asof).some(p=>!p.farm&&!p.rare)'),true)
 assert.match(run('recentPointsScreen()'), /id="recent-points"/)

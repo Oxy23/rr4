@@ -16,8 +16,6 @@ function read(k,d){try{return JSON.parse(localStorage.getItem('oxy.'+k))??d}catc
 function save(k,d){try{localStorage.setItem('oxy.'+k,JSON.stringify(d))}catch{alert('Браузер запрещает хранение. Изменения действуют до закрытия страницы.')}}
 const sea='Норвежское море',map='https://rf4map.ru/',ft='https://rr4farmtrof.com/pages/knowledge-base/fish-weight.php'
 const unique=a=>[...new Set(a)],group=(a,fn)=>{const m=new Map;for(const x of a){let k=fn(x);if(k){if(!m.has(k))m.set(k,[]);m.get(k).push(x)}}return [...m].sort((a,b)=>b[1].length-a[1].length)}
-const profiles={'Медное':'Донная 100% · 3 × Fortuna Carp 360XH, 2 × Venga 10000. Для сравнения закорма есть Fortuna Spod.','Янтарное':'Донная 100% · Fortuna Carp 360XH, Venga 10000, прикормка 100%.','Ахтуба':'Спиннинг 94,7% · 2 × Super Duty S88XH (25–100 г), Ultima S-M87H (7–30 г), 2 × Venga 10000.',[sea]:'Море 90,7% · Poseidon Sensi 88-50190 (50–190 г), Poseidon 80-050 (200–1400 г). Катушки в запасе — Overlord 88 и Тайга 40 2С.','Ладожское озеро':'Для поплавка есть Rebellion Match, навык 64,2%. Для спиннинга — Ultima S-M87H, навык 94,7%.'}
-const gear=l=>profiles[l]||'Донная 100% · 3 × Model Two FD420H. Спиннинг 94,7% · Ultima S-M87H и 2 × Super Duty S88XH.'
 const lakes=unique(D.w.flatMap(r=>r[3]).concat(D.rows.map(x=>x.lake))).sort((a,b)=>a.localeCompare(b,'ru'))
 let rows=[],duplicates=0
 function dedupe(){rows=[];duplicates=0
@@ -28,12 +26,12 @@ for(const x of D.rows){
 }
 }
 dedupe()
-const tabs=['Фарм','Сводка','Динамика','Синяк','Море','Турнир','Профиль','Точки ловли'],titles=['Фарм серебра','Аналитика клёва','Изменения клёва','Редкие трофеи','Норвежское море','Турнирный помощник','Профиль и мини-гайд','Точки ловли']
-const icons=['M3 19V9h4v10zM10 19V5h4v14zM17 19V2h4v17z','M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z','M2 14h4l4-10 4 16 4-10 2 4h3','M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z','M3 16l9-13 9 13-9-3zM2 20q3-2 5 0t5 0 5 0 5 0','M6 3h12v5a6 6 0 0 1-12 0zM6 5H2q0 7 5 7M18 5h4q0 7-5 7M12 14v6m-5 1h10','M20 21v-2a5 5 0 0 0-5-5H9a5 5 0 0 0-5 5v2zM16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0z','M12 22S5 15 5 9a7 7 0 1 1 14 0c0 6-7 13-7 13zM15 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0z']
+const tabs=['Фарм','Сводка','Динамика','Синяк','Море','Турнир','Точки ловли'],titles=['Фарм серебра','Аналитика клёва','Изменения клёва','Редкие трофеи','Норвежское море','Турнирный помощник','Точки ловли']
+const icons=['M3 19V9h4v10zM10 19V5h4v14zM17 19V2h4v17z','M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z','M2 14h4l4-10 4 16 4-10 2 4h3','M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z','M3 16l9-13 9 13-9-3zM2 20q3-2 5 0t5 0 5 0 5 0','M6 3h12v5a6 6 0 0 1-12 0zM6 5H2q0 7 5 7M18 5h4q0 7-5 7M12 14v6m-5 1h10','M12 22S5 15 5 9a7 7 0 1 1 14 0c0 6-7 13-7 13zM15 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0z']
 let tab=0,lake='',q='',hours=24,mode='lake',farmOnly=false,view='reports',rareOnly=false
 let goals=read('goals',[]),done=read('done',[])
 
-function nav(i){tab=i;lake=q='';farmOnly=false;view='reports';sourceOnly='';redraw();window.scrollTo(0,0)}
+function nav(i){if(!Number.isInteger(i)||i<0||i>=tabs.length)return;tab=i;lake=q='';farmOnly=false;view='reports';sourceOnly='';redraw();window.scrollTo(0,0)}
 const search=()=>'<input type="search" placeholder="Рыба, наживка, координаты…" value="'+e(q)+'" oninput="q=this.value;render()">'
 const waters=()=>pick([['','Все водоёмы'],...lakes.map(x=>[x,x])],lake,'lake=this.value;render()')
 const periods=()=>pick([6,12,24,48,72,168,336,720,768].map(x=>[x,x>=168?(x/24+' дн.'):x+' ч']),hours,'hours=+this.value;render()')
@@ -46,7 +44,7 @@ function redraw(){
  (tab===1?pick([['reports','Отчёты'],['farm','Точки фарма'],['stats','Рекорды за сутки'],['book','Справочник наживок']],view,'view=this.value;redraw()')+(view==='farm'||view==='reports'?pick([['','Все источники'],...unique(D.rows.map(x=>x.src)).map(s=>[s,s])],sourceOnly,'sourceOnly=this.value;render()'):''):tab===2?pick([['lake','Водоёмы'],['fish','Рыбы'],['point','Точки'],['bait','Наживки']],mode,'mode=this.value;render()'):tab===3?btn(rareOnly?'Все виды':'Мои цели','rareOnly=!rareOnly;redraw()',rareOnly?'active':''):'')+'</div>'
  render()
 }
-function render(){guideProfileLabel();$('screen').innerHTML=[farms,summary,trends,rares,marine,contest,miniGuideScreen,recentPointsScreen][tab]()}
+function render(){$('screen').innerHTML=[farms,summary,trends,rares,marine,contest,recentPointsScreen][tab]()}
 const recent=(a,h=hours)=>a.filter(r=>r.t>D.asof-h*3600&&r.t<=D.asof)
 const match=r=>(!lake||r.lake===lake)&&norm([r.fish,r.xy,r.spot,r.lake,r.bait,r.note].join(' ')).includes(norm(q))
 const list=(a,n=60)=>a.length?a.slice(0,n).map(x=>'<div class="item"><div class="line"><b>'+e(x.fish||'Отчёт о фарме')+
@@ -101,7 +99,7 @@ function rares(){
  let posts=recent(rows,72).filter(x=>norm(x.fish)===norm(f)&&(!lake||lake===x.lake)),st=D.stats.filter(x=>norm(x[0])===norm(f)&&(!lake||lake===x[1]))
  return {f,t,w,ls,n:posts.length,m:Math.max(0,...st.map(x=>x[4])),r:posts.filter(x=>x.rare).length}
  }).filter(x=>(!lake||x.ls.includes(lake))&&norm(x.f).includes(norm(q))&&(!rareOnly||goals.includes(x.f))).sort((a,b)=>done.includes(a.f)-done.includes(b.f)||b.r-a.r||b.n-a.n||b.m/b.w-a.m/a.w)
- return rareSignal(lake)+box('Охота за «синяком» · '+a.length,'<p>Целей — '+goals.length+' · отмечено видов — '+done.length+'. В профиле 3 редких трофея, их виды неизвестны. Отметь вручную. Сначала идут явные упоминания редкого трофея, затем число публикаций.</p><small>'+link(ft,'Пороги ФармТроф')+' · кг. Максимум за сутки по доступным рекордам RF4MAP округлён. Прочерк означает отсутствие данных.</small>'+
+ return rareSignal(lake)+box('Охота за «синяком» · '+a.length,'<p>Целей — '+goals.length+' · отмечено видов — '+done.length+'. Сначала идут явные упоминания редкого трофея, затем число публикаций.</p><small>'+link(ft,'Пороги ФармТроф')+' · кг. Максимум за сутки по доступным рекордам RF4MAP округлён. Прочерк означает отсутствие данных.</small>'+
  table(['Вид','Трофей','Редкий','Макс.','За 72 ч','Статус'],a.map(({f,t,w,ls,n,m,r})=>[btn(f,call('fishInfo',f),'link')+'<small>'+e(ls.slice(0,2).join(', '))+(ls.length>2?' +'+(ls.length-2):'')+'</small>',num(t),'<b class="blue">'+num(w)+'</b>',m?'<span class="'+(m>=w?'blue':'')+'">'+num(m)+'</span>':'—',n+(r?' ★':''),btn(goals.includes(f)?'★':'☆',call('toggleGoal',f),goals.includes(f)?'active':'')+' '+btn(done.includes(f)?'✓':'Взял',call('toggleDone',f),done.includes(f)?'active':'')])))
 }
 function toggleGoal(f){goals=goals.includes(f)?goals.filter(x=>x!==f):[...goals,f];save('goals',goals);render()}
