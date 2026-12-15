@@ -1,4 +1,4 @@
-let showPoints=false,focusLake='',chartHours=72,autoSync=read('auto',true),sourceOnly=''
+let showPoints=false,focusLake='',chartHours=72,sourceOnly=''
 const bridge=window.chrome?.webview
 const tell=message=>bridge?.postMessage(message)
 const links={'Перчик':'https://t.me/s/rr4pepper','RF4MAP':map+'points','Рекорды':map+'statistics','ФармТроф':ft,'Море':map+'location/17','Наживки':map+'fishes','Точки':map+'points'}
@@ -88,7 +88,6 @@ function about(){
  '<p>Количество постов зависит от активности сообщества. История неполная. Изменение доли постов не равно изменению вероятности поклёвки.</p><h3>Профиль OxyGen1um · 40 уровень</h3><p>'+gear(sea)+' '+gear('Медное')+' '+gear('Ахтуба')+'</p><p>'+link('https://rf4game.ru/records/','Рекорды')+' · '+link('https://rf4game.ru/news/','Новости')+' · '+link('https://rf4game.ru/rules/','Правила')+'</p><p>Независимый помощник без официального одобрения. Не использует игровой клиент, экран или управление.</p>')
 }
 function sync(){tell('sync')}
-function autoChange(){autoSync=$('auto').checked;save('auto',autoSync);tell(autoSync?'auto':'manual')}
 let waiting=false
 function install(raw){
  try{
@@ -100,7 +99,6 @@ function install(raw){
  }catch{failed()}
 }
 function failed(){$('sync').disabled=false;$('sync').textContent='Повторить';$('status').textContent='Открыт архив'}
-$('auto').checked=autoSync
 redraw()
 if(bridge){
  bridge.addEventListener('message',ev=>{
@@ -110,8 +108,8 @@ if(bridge){
    else if(m==='error')failed()
    else if(m==='seed'||m.startsWith('data')){
      install(m==='seed'?'':m.slice(4))
-     if(!waiting){waiting=true;tell('done');if(autoSync)tell('auto')}
+     if(!waiting){waiting=true;tell('done');tell('auto')}
    }
  })
  tell('load')
-}else{$('sync').hidden=true;$('auto').parentElement.hidden=true;install('')}
+}else{$('sync').hidden=true;install('')}

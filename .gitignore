@@ -1,4 +1,9 @@
 .probe/
 __pycache__/
 *.tmp
+.venv/
+*.py[cod]
+.env
+.env.*
+*.log
 

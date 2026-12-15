@@ -8,7 +8,10 @@ app=out/'app'
 app.mkdir(parents=True,exist_ok=True)
 wv=root/'.probe/wv2'
 for src in [wv/'lib/net462/Microsoft.Web.WebView2.WinForms.dll',wv/'lib/net462/Microsoft.Web.WebView2.Core.dll',wv/'runtimes/win-x64/native/WebView2Loader.dll',wv/'LICENSE.txt',wv/'NOTICE.txt']:
-    shutil.copyfile(src,out/src.name)
+    if src.is_file():
+        shutil.copyfile(src,out/src.name)
+    elif not (out/src.name).is_file():
+        raise FileNotFoundError(f'Restore {out/src.name} from Git or unpack Microsoft.Web.WebView2 1.0.2903.40 into {wv}')
 shutil.copyfile(base/'snapshot.json',app/'snapshot.json')
 s=(root/'app.html').read_text('utf8')
 s=s.replace('OXYGEN','Oxygen').replace('РУССКАЯ РЫБАЛКА 4','Desktop').replace('stroke="#62e6c6"','stroke="currentColor"').replace('Ур. 40　 /　Снасти и данные ↗','Ур. 40 · Мои снасти')
