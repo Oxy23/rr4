@@ -9,7 +9,7 @@ from urllib.request import build_opener, HTTPRedirectHandler, Request
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from threading import Lock
-from fishing import images,fill_album,photo_versions,restore_album,posts,enrich,apply_verified
+from fishing import images,fill_album,photo_versions,restore_album,posts,public_author_handle,enrich,apply_verified
 base=Path(__file__).resolve().parent
 cache=base.parent/'.probe'
 initial='--initial' in sys.argv
@@ -81,6 +81,8 @@ def telegram(old):
         for row in core.pepper(s):
             raw=parts[row['id'][1:]]
             body=core.plain(re.search('tgme_widget_message_text[^>]*>(.*?)</div>',raw,re.S)[1]).split('✍')[0]
+            author=public_author_handle(body,'rr4pepper')
+            if author:row['authorHandle']=author
             temp=re.search(r'💧\s*([^👤💬📌]{1,60})',body)
             comment=body.partition('💬')[2].strip()
             if comment and row['note']:
@@ -300,6 +302,7 @@ def collect(d):
                     if r['src']=='Перчик' and len(prev['note'])>len(r['note']):r['note']=prev['note']
                     if not r.get('photos') and prev.get('photos'):restore_album(r,prev)
                     if len(r.get('body',''))<len(prev.get('body','')):r['body']=prev['body']
+                    if not r.get('authorHandle') and prev.get('authorHandle'):r['authorHandle']=prev['authorHandle']
                 old[r['id']]=r
     def due(k,s):return initial or now-status.get(k,0)>=(300 if deep else s) or k in d.get('errors',[])
     def read_feeds():

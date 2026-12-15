@@ -87,12 +87,20 @@ def restore_album(row,previous):
     row['photoVariants']={i:urls for i,urls in variants.items() if urls}
     row['photoOriginals']={str(i):originals[url] for i,url in enumerate(row['photos']) if isinstance(url,str) and url in originals}
 
+def public_author_handle(body, channel):
+    """Use only the publisher's dedicated attribution, never a mention in a comment."""
+    label = r'(?:^|\s)👤' if channel=='rr4pepper' else r'(?:^|\s-\s+)Автор\s*:'
+    pattern = label+r'\s*(@[a-z][a-z0-9_]{2,31})(?=\s|$|[\u2063\u200b])'
+    m = re.search(pattern,body or '',re.I|re.ASCII)
+    return m[1].lower() if m else ''
+
 def posts(s,channel):
     for mid,raw in re.findall(r'data-post="'+channel+r'/(\d+)"(.*?)(?=data-post="|$)',s,re.S):
         dt=re.search('datetime="([^"]+)',raw)
         msg=re.search('tgme_widget_message_text[^>]*>(.*?)</div>',raw,re.S)
         if not dt or not msg:continue
         body=re.split('ПРЕДЛОЖИТЬ ПОСТ|🅿|🔰|✍',core.plain(msg[1]),flags=re.I)[0].strip()
+        author=public_author_handle(body,channel)
         body=re.split(r'\s+-\s+Автор:|rf4-map\.ru',body)[0].strip()
         def field(pattern,n=1):
             m=re.search(pattern,body,re.I)
@@ -126,6 +134,7 @@ def posts(s,channel):
         row=dict(id=rid,url='https://t.me/'+channel+'/'+mid,src=src,lake=core.lake(tag.lower()),xy=':'.join(xy.groups()) if xy else '',
            spot=spot[:160],clip=clip if re.fullmatch(r'\d{1,3}(?:[-–]\d{1,3})?',clip) else '',fish=fish[:125],t=core.stamp(dt[1]),
            bait=bait[:110],rig=rig[:125],note=note[:700],body=body[:8000],farm=True,rare='редкий трофей' in body.lower())
+        if author:row['authorHandle']=author
         yield fill_album(row,raw)
 
 # Only an amount paired with the duration in the same statement is ranked.

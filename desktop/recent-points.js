@@ -251,6 +251,7 @@ function pointCard(r,compact=false){
   '<div class="line"><b>'+e(r.fish||'Отчёт о ловле')+'</b><small>'+e(fmt(r.t))+' МСК · '+e(r.src||'Источник не указан')+'</small></div>'+
   '<div>'+e(r.lake||'Водоём не указан')+' · '+(r.xy?'<span class="up">'+e(pointLabel(r))+'</span>':'Координаты не указаны')+
   (r.spot&&!compact?' · '+e(r.spot):'')+(r.clip?' · клипса '+e(r.clip)+' м':'')+'</div>'+
+  (!compact?pointFreshBadge(r):'')+
   (!compact&&(r.bait||r.rig)?'<p>'+[r.bait,r.rig].filter(Boolean).map(e).join(' · ')+'</p>':'')+
   '<div class="point-actions">'+pointAction(previewLabel,'pointPreview',r.id,selected?'primary':'link')+
   (!compact?pointAction('Открыть публикацию','openFishingPointReport',r.id,'link')+
@@ -280,7 +281,7 @@ function pointPreviewPane(r){
  pointAction(compared?'Убрать из сравнения':'Добавить в сравнение','pointCompareToggle',r.id,'subtle')+
  (key?pointAction('История точки · '+counts,'pointOpenHistory',r.id,'subtle')+
  pointAction(watched?'Перестать отслеживать':'Отслеживать точку','pointToggleWatch',r.id,watched?'active':'subtle'):'')+'</div>'+
- (!key?'<p class="dim">История и отслеживание доступны только для точных координат.</p>':'')
+ (!key?'<p class="dim">История и отслеживание доступны только для точных координат.</p>':pointEarningsPanel(r,true))
 }
 function pointComparison(){
  const selected=pointsUI.compare.map(id=>({id,row:pointResolve(id)}))
@@ -348,9 +349,149 @@ function openFishingPointReport(id){
  const savedCopy=!pointArchive().includes(r)
  show('<article class="farm-report"><h2>'+e(r.lake||'Водоём не указан')+'</h2>'+
   (savedCopy?'<p class="dim">Сохранённая копия публикации.</p>':'')+'<p>'+
-  e(fmt(r.t))+' МСК · '+reportLinks(r)+' · № '+e(r.id)+'</p>'+
+  e(fmt(r.t))+' МСК · '+reportLinks(r)+' · № '+e(r.id)+'</p>'+pointEarningsPanel(r,true)+
   '<div class="report-columns"><div><dl>'+dl+'</dl></div>'+album(r)+'</div>'+
   (body?'<div class="report-note"><h3>'+(r.body?'Сохранённый текст публикации':'Комментарий')+
    '</h3><p style="white-space:pre-wrap">'+e(body)+'</p></div>':'<p class="dim">Текст публикации недоступен в этом снимке.</p>')+
   '</article>')
+}
+
+// Point evidence never treats a channel, a group centre, or a repost as another author.
+const pointDay=86400
+const pointFarmDays=14
+const pointMethodLabels={bottom:'Донная / фидерная',float:'Поплавочная',spin:'Спиннинг',vertical:'Ловля в отвес',troll:'Троллинг'}
+function pointAuthor(r){
+ const s=typeof r.authorHandle==='string'?r.authorHandle.trim().toLowerCase():''
+ return /^@[a-z][a-z0-9_]{2,31}$/.test(s)?s:''
+}
+function pointMethod(r){
+ const rig=typeof r.rig==='string'?r.rig.toLowerCase().replaceAll('ё','е'):''
+ const matches=[
+  ['bottom',/донн|донк|фидер|карпов|волосян|поп[\s-]?ап|pop[\s-]?up|патерностер/],
+  ['float',/поплав|махов|болон|матчев/],
+  ['spin',/спиннинг|джиг|твич|рыскан|равномерн\s+провод/],
+  ['vertical',/\bпилк|пилкер|\sотвес|^отвес/],
+  ['troll',/тролл/]
+ ].filter(([,pattern])=>pattern.test(rig))
+ return matches.length===1?matches[0][0]:''
+}
+function pointCaption(r){
+ return (typeof r.note==='string'?r.note:'').toLowerCase().replaceAll('ё','е')
+  .replace(/[^a-zа-я0-9]+/g,' ').trim().slice(0,600)
+}
+function pointCaptionMatch(a,b){
+ if(a.length<48||b.length<48)return false
+ if(a===b)return true
+ const aa=new Set(a.split(' ').filter(x=>x.length>3)),bb=new Set(b.split(' ').filter(x=>x.length>3))
+ if(aa.size<8||bb.size<8)return false
+ const shared=[...aa].filter(x=>bb.has(x)).length
+ return shared>=8&&shared/(aa.size+bb.size-shared)>=.86
+}
+function pointProbableRepeat(a,b){
+ if(Math.abs(a.t-b.t)>8*3600)return false
+ const text=pointCaptionMatch(pointCaption(a),pointCaption(b))
+ const photos=x=>Array.isArray(x.photos)?x.photos.slice(0,10).map(photoURL).filter(Boolean):[]
+ const otherPhotos=new Set(photos(b))
+ const samePhoto=photos(a).some(x=>otherPhotos.has(x))
+ if(text||(samePhoto&&Math.abs(a.t-b.t)<=3*3600))return true
+ const x=a.earn,y=b.earn,aa=pointAuthor(a),bb=pointAuthor(b)
+ if(aa&&bb&&aa!==bb)return false
+ if(!(x&&y&&Number.isFinite(x.total)&&Number.isSafeInteger(x.minutes)&&x.total===y.total&&x.minutes===y.minutes&&Math.abs(a.t-b.t)<=3*3600))return false
+ const sameClip=a.clip&&b.clip&&String(a.clip).trim()===String(b.clip).trim()
+ const sameRig=a.rig&&b.rig&&norm(a.rig)===norm(b.rig)
+ const sameBait=a.bait&&b.bait&&norm(a.bait)===norm(b.bait)
+ return !!(samePhoto||(aa&&aa===bb)||(sameRig&&(sameClip||sameBait))||
+  (a.src!==b.src&&sameClip&&sameBait))
+}
+function pointSample(r){
+ const m=measurement(r)
+ if(!m||m.flags.length||!pointMethod(r))return null
+ // Some legacy snapshots omit flags even though the caption calls the sum an estimate.
+ const wording=(typeof r.note==='string'?r.note:'')+' '+(typeof r.earn.basis==='string'?r.earn.basis:'')
+ if(/(?:около|примерно|приблизительно|ориентировочно)\s+\d[\d\s,.]*(?:в\s+час|сереб|сер[ыа]?\b)|(?:с|вместе\s+с)\s+кафе|(?:от|не менее)\s+\d[\d\s,.]*\s*(?:сереб|в\s+час)|[≈~≥]\s*\d/i.test(wording))return null
+ return m
+}
+function pointEvidenceGroups(rows){
+ const groups=[]
+ for(const row of rows.slice().sort((a,b)=>a.t-b.t)){
+  const aliases=new Set(pointAliases(row))
+  const idx=groups.findIndex(g=>g.rows.some(p=>pointAliases(p).some(x=>aliases.has(x))))
+  if(idx>=0){groups[idx].rows.push(row);groups[idx].exactIds.push(row.id);continue}
+  const possible=groups.find(g=>pointProbableRepeat(row,g.rows[0]))
+  if(possible){possible.rows.push(row);possible.possibleIds.push(row.id);continue}
+  groups.push({rows:[row],exactIds:[],possibleIds:[]})
+ }
+ return groups
+}
+function pointRange(values){
+ const v=values.slice().sort((a,b)=>a-b)
+ const q=p=>{const i=(v.length-1)*p,lo=Math.floor(i);return v[lo]+(v[Math.ceil(i)]-v[lo])*(i-lo)}
+ return {n:v.length,max:v.length?v.at(-1):null,mid:v.length>=3?q(.5):null,
+  low:v.length>=3?q(.25):null,high:v.length>=3?q(.75):null}
+}
+let evidenceCache={rows:null,asof:null,byPoint:new Map()}
+function pointEvidence(r){
+ const key=pointIdentity(r)
+ if(!key)return null
+ if(evidenceCache.rows!==D.rows||evidenceCache.asof!==D.asof)evidenceCache={rows:D.rows,asof:D.asof,byPoint:new Map()}
+ const cached=evidenceCache.byPoint.get(key)
+ if(cached)return cached
+ const at=pointCutoff(D.asof),all=D.rows.filter(x=>typeof x.id==='string'&&x.id&&Number.isSafeInteger(x.t)&&
+  x.t>at-pointDay*pointFarmDays&&x.t<=at&&pointIdentity(x)===key)
+ const fresh=all.filter(x=>x.t>at-pointDay), fg=pointEvidenceGroups(fresh)
+ const authors=new Set()
+ let without=0
+ const possibleIds=new Set(), exactIds=new Set()
+ for(const g of fg){
+  const handles=new Set(g.rows.map(pointAuthor).filter(Boolean))
+  if(handles.size===1)authors.add([...handles][0])
+  else without++
+  g.possibleIds.forEach(id=>possibleIds.add(id))
+  g.exactIds.forEach(id=>exactIds.add(id))
+ }
+ const byMethod=new Map()
+ for(const g of pointEvidenceGroups(all)){
+  if(new Set(g.rows.map(pointMethod).filter(Boolean)).size>1)continue
+  const samples=g.rows.map(x=>({r:x,a:pointSample(x)})).filter(x=>x.a)
+   .sort((a,b)=>Number(!!b.r.verified)-Number(!!a.r.verified)||b.r.t-a.r.t)
+  if(!samples.length)continue
+  // Conflicting rates in copies of the same or probably the same catch are not a clean sample.
+  if(samples.some(x=>Math.abs(x.a.rate-samples[0].a.rate)>.01))continue
+  const first=samples[0],method=pointMethod(first.r)
+  if(!byMethod.has(method))byMethod.set(method,[])
+  byMethod.get(method).push(first.a.rate)
+ }
+ const result={fresh:{n:fg.length,authors:authors.size,without,possible:possibleIds.size,repeated:exactIds.size},possibleIds,exactIds,
+  methods:[...byMethod].map(([method,rates])=>({method,...pointRange(rates)})).sort((a,b)=>b.n-a.n||a.method.localeCompare(b.method))}
+ evidenceCache.byPoint.set(key,result)
+ return result
+}
+function pointFreshLine(data){
+ const f=data.fresh
+ return '<strong>За 24 ч: '+f.n+' отч. после сверки</strong>'+
+  (f.authors?' · с разными @никами: '+f.authors:' · авторы не подтверждены')+
+  (f.possible?' · вероятных повторов: '+f.possible:'')
+}
+function pointFreshBadge(row){
+ const data=pointEvidence(row)
+ if(!data)return ''
+ const marker=data.possibleIds.has(row.id)?' · Возможный повтор':data.exactIds.has(row.id)?' · Копия публикации':''
+ return '<small class="point-evidence-badge">'+pointFreshLine(data)+e(marker)+'</small>'
+}
+const pointMoney=v=>num(Math.round(v))
+function pointEarningsPanel(r,addFresh=false){
+ const data=pointEvidence(r)
+ if(!data)return '<section class="point-evidence"><h3>Типичный заработок по точке</h3><p class="dim">Нужны точные координаты. Отчёты с приблизительной точкой не смешиваются с точными.</p></section>'
+ const method=pointMethod(r),groups=method?data.methods.filter(x=>x.method===method):data.methods
+ const rowBody=groups.map(s=>'<div class="point-rate"><strong>'+e(pointMethodLabels[s.method])+'</strong> · '+s.n+' отч. '+
+  (s.mid===null?'<b>· Мало данных</b>':'<b>· '+pointMoney(s.mid)+' серебра/ч</b>')+
+  '<small>'+(s.mid===null?'Типичный диапазон не рассчитан.':'Средние 50% отчётов: '+pointMoney(s.low)+'–'+pointMoney(s.high)+' серебра/ч.')+
+  ' Лучший в выборке: '+pointMoney(s.max)+' серебра/ч.</small></div>').join('')
+ const f=data.fresh
+ return '<section class="point-evidence">'+(addFresh?'<h3>Свежие подтверждения</h3><p>'+pointFreshLine(data)+'</p>'+
+  '<small>Без подтверждённого @ника: '+f.without+(f.repeated?' · явных повторов: '+f.repeated:'')+
+  '. Один @ник считается один раз. Разные публикации не всегда означают разных рыбаков.</small>':'')+
+  '<h3>Типичный заработок по точке</h3><p class="dim">За '+pointFarmDays+' дней до даты снимка. Сравнение только внутри одного способа ловли.</p>'+
+  (rowBody||'<p class="dim">Мало данных: нет сопоставимых отчётов'+(method?' для способа «'+e(pointMethodLabels[method])+'»':'')+'.</p>')+
+  '<small>От 3 отчётов: медиана и средние 50% ставок. Сессии от часа, без оценок, кафе и повторов. Суммы до личных расходов.</small></section>'
 }

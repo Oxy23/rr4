@@ -203,3 +203,12 @@ dialog.photo-viewer{padding:0;width:min(1440px,98vw);max-width:98vw;height:min(9
 .point-card{padding:10px 12px;border-radius:6px}
 .point-thumb img[hidden],.point-thumb.expired figcaption,.point-photo-unavailable{display:none}
 .point-thumb.expired .point-photo-unavailable{display:block;color:var(--dim);font-size:12px}
+.point-evidence-badge{display:block;color:var(--dim);margin-top:5px}
+.point-evidence-badge strong{color:var(--mint);font-weight:600}
+.point-evidence{min-width:0;margin:13px 0;padding:11px 12px;border:1px solid var(--line);border-radius:8px;background:var(--soft)}
+.point-evidence h3{margin:0 0 4px;font-size:15px}
+.point-evidence h3:not(:first-child){margin-top:10px}
+.point-evidence p{margin:5px 0}
+.point-evidence small,.point-rate small{display:block;color:var(--dim)}
+.point-rate{margin:8px 0;padding-left:9px;border-left:2px solid var(--line)}
+.point-rate b{color:var(--mint)}

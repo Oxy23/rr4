@@ -11,9 +11,23 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'desktop'))
 sys.path.insert(0, str(ROOT))
 import collector
-from fishing import apply_verified, earnings, enrich
+from fishing import apply_verified, earnings, enrich, posts, public_author_handle
 
 class FarmCollectorTests(unittest.TestCase):
+    def test_public_author_requires_explicit_attribution(self):
+        self.assertEqual(public_author_handle(' - Автор: @Fish_Name', 'rf4map'), '@fish_name')
+        self.assertEqual(public_author_handle('👤 @Angler42 💬 Комментарий', 'rr4pepper'), '@angler42')
+        self.assertEqual(public_author_handle('Поймал с @DifferentFriend', 'rf4map'), '')
+        self.assertEqual(public_author_handle(' - Автор: Иван', 'rf4map'), '')
+        self.assertEqual(public_author_handle(' - Автор: rf4map.ru', 'rf4map'), '')
+        msg = ('<div data-post="rf4map/99"><time datetime="2026-12-15T12:00:00+00:00"></time>'
+               '<div class="tgme_widget_message_text">Водоём: #медное_rf4map - Координаты: 56:50 '
+               '- Рыба: Карп - Оснастка: поп-ап - Комментарий: За час 500 серебра '
+               '- Автор: @Angler42</div></div>')
+        row = list(posts(msg, 'rf4map'))[0]
+        self.assertEqual(row['authorHandle'], '@angler42')
+        self.assertNotIn('@Angler42', row['body'])
+
     def test_explicit_report(self):
         for text, amount, minutes in [
             ('За 40 минут с кафешкой выходит 670 монет', 670, 40),

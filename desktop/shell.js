@@ -320,7 +320,7 @@ function openFarmReport(id){
  const result=a?'<div class="report-amount"><strong>'+a.hourly+' серебра / ч</strong><small>'+
    a.amount+' · '+e(r.earn.basis||'По публикации')+'</small>'+
    (a.flags.length?'<b>'+a.flags.join(' · ')+'</b>':'')+'</div>':'<p>Нет однозначной суммы за указанное время. В расчёт не входит.</p>'
- show('<article class="farm-report"><div class="line">'+btn('← К отчётам','backFromFarmReport()','link')+'</div><h2>'+e(r.lake)+'</h2><p>'+fmt(r.t)+' МСК · '+reportLinks(r)+' · № '+e(r.id)+'</p>'+
+ show('<article class="farm-report"><div class="line">'+btn('← К отчётам','backFromFarmReport()','link')+'</div><h2>'+e(r.lake)+'</h2><p>'+fmt(r.t)+' МСК · '+reportLinks(r)+' · № '+e(r.id)+'</p>'+pointEarningsPanel(r,true)+
    '<div class="report-columns"><div>'+result+'<dl>'+detail+'</dl></div>'+album(r)+'</div>'+
    (full?'<div class="report-note"><h3>'+(r.body?'Сохранённый текст публикации':'Комментарий')+
      '</h3><p style="white-space:pre-wrap">'+e(full)+'</p></div>':'<p class="dim">Текст публикации недоступен в этом снимке.</p>')+
