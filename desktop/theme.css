@@ -164,3 +164,42 @@ dialog.photo-viewer{padding:0;width:min(1440px,98vw);max-width:98vw;height:min(9
  .farm-report dl{grid-template-columns:39% 1fr}
  .farm-switch button{padding:6px 8px;font-size:12px}
 }
+
+/* Fishing points workspace. All reports and previews stay in Oxygen. */
+.point-toolbar,.point-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.point-toolbar{justify-content:space-between;margin:12px 0}
+.point-filters{margin:0 0 8px;padding:8px 11px 9px;border:1px solid var(--line);border-radius:8px;min-width:0}
+.point-filters legend,.point-filters small,.point-pane small,.point-card small{color:var(--dim)}
+.point-filters label{display:flex;align-items:center;gap:6px;margin:0;padding:4px 8px;border-radius:6px;background:var(--soft);cursor:pointer}
+.point-filters input{margin:0;accent-color:var(--mint)}
+.point-filters small{display:block;margin-top:5px}
+.point-status{color:var(--mint);margin:7px 0}
+.point-status:empty{display:none}
+.point-workspace{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:14px;align-items:start}
+.point-list,.point-pane{min-width:0}
+.point-card{overflow-wrap:anywhere}
+.point-card p{margin:4px 0}
+.point-card .point-actions,.point-pane .point-actions{margin-top:7px}
+.point-card.point-selected{background:var(--soft);box-shadow:inset 3px 0 var(--mint)}
+.point-pane{position:sticky;top:14px;padding:13px;border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:calc(100vh - 34px);background:var(--p);scrollbar-gutter:stable;overflow-wrap:anywhere}
+.point-pane-title{justify-content:space-between;margin-bottom:8px}
+.point-pane h3{margin:0 0 5px}
+.point-pane-top small{display:block}
+.point-thumb{margin:8px 0;min-width:0}
+.point-thumb img{display:block;width:100%;height:auto;max-height:235px;object-fit:contain;background:var(--bg);border-radius:6px}
+.point-thumb figcaption{font-size:12px;color:var(--dim);margin-top:3px}
+.point-details{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:5px;margin:10px 0}
+.point-details dt{color:var(--dim)}
+.point-details dd{margin:0}
+.point-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.point-compare-card{min-width:0;border:1px solid var(--line);border-radius:7px;padding:8px}
+.point-compare-card .point-details{display:block}
+.point-compare-card .point-details dt{font-size:12px;margin-top:5px}
+@media(max-width:1050px){
+ .point-workspace{grid-template-columns:1fr}
+ .point-workspace:not(.point-has-pane) .point-pane{display:none}
+ .point-pane{grid-row:1;position:static;max-height:none}
+}
+.point-card{padding:10px 12px;border-radius:6px}
+.point-thumb img[hidden],.point-thumb.expired figcaption,.point-photo-unavailable{display:none}
+.point-thumb.expired .point-photo-unavailable{display:block;color:var(--dim);font-size:12px}

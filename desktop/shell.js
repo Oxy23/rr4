@@ -480,9 +480,9 @@ function install(raw){
         !Number.isFinite(incoming.asof)||!Array.isArray(incoming.errors)||
         !['w','stats','sea','zones'].every(k=>Array.isArray(incoming[k])))throw Error()
      const prev=D
-     try{D=incoming;dedupe();refreshFailed=false;if(tab!==5&&tab!==6)redraw()}
+     try{D=incoming;dedupe();refreshFailed=false;if(tab===6)pointsRefreshArchive();else if(tab!==5)redraw()}
      catch(err){D=prev;dedupe();throw err}
-   }else if(tab!==5&&tab!==6)redraw()
+   }else if(tab===6)pointsRefreshArchive();else if(tab!==5)redraw()
    $('sync').disabled=false
    $('sync').textContent='Обновить'
    $('status').textContent=D.refresh?.farmSources?.length===0?'Открыт архив':

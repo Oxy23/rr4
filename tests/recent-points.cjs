@@ -9,10 +9,11 @@ const nodes = Object.create(null)
 const get = id => nodes[id] ??= {innerHTML:'',textContent:'',open:false,scrollTop:0,showModal(){this.open=true},close(){this.open=false}}
 get('data').textContent = JSON.stringify(seed)
 let receive
+const local=new Map()
 const ctx = vm.createContext({
  window:{chrome:{webview:{addEventListener(_, cb){receive=data=>cb({data})},postMessage(){}}},scrollTo(){}},
  document:{getElementById:get}, modal:get('modal'),setInterval(){},
- localStorage:{getItem(){return null},setItem(){}}
+ localStorage:{getItem(key){return local.get(key)},setItem(key,value){local.set(key,value)}}
 })
 const run = code => vm.runInContext(code, ctx)
 run(['core.js','recent-points.js','shell.js'].map(asset).join('\n'))
@@ -44,3 +45,55 @@ assert.match(get('inside').innerHTML, /Нет данных/)
 assert.doesNotMatch(get('inside').innerHTML, /чужой червь|<a\b[^>]*href=|серебра \/ ч/i)
 assert.equal(get('modal').open,true)
 console.log('Recent points: bundled archive, ordering, exact dedup, cluster siblings, modal and escapes OK')
+
+const precise={...shared,url:'https://t.me/rr4pepper/100',src:'Перчик',id:'p100',xy:'045:067',t:t-8,clip:'31',bait:'червь',fish:'Окунь',
+ photos:['https://cdn4.telesco.pe/r.jpg'],labels:{0:'Сборка'},earn:{total:600,minutes:120,basis:'Отчёт автора'}}
+const otherWater={...precise,id:'p101',url:'https://t.me/rr4pepper/101',lake:'Вьюнок',bait:'тесто',t:t-7,earn:null,labels:{0:'Улов'}}
+const oldPrecise={...precise,id:'p102',url:'https://t.me/rr4pepper/102',xy:'45 / 67',t:t-86400}
+const approximate={...precise,id:'m103',url:shared.url,src:'RF4MAP',exact:false,t:t-6,bait:'соседняя приманка'}
+const preciseRows=[precise,otherWater,oldPrecise,approximate]
+receive('data'+JSON.stringify({...seed,rows:preciseRows}))
+run('nav(6); pointPreview("p100")')
+assert.match(get('screen').innerHTML,/31 м/)
+assert.match(get('screen').innerHTML,/Сборка/)
+assert.match(get('screen').innerHTML,/Отслеживать точку/)
+assert.match(get('screen').innerHTML,/История точки · 2/)
+assert.equal(run('pointIdentity(D.rows[3])'),'')
+assert.equal(run('pointHistory(pointIdentity(D.rows[0])).map(x=>x.id).join()'),'p100,p102')
+assert.equal(run('pointFilterRows(pointArchive(),{exact:true,rigPhoto:true,fresh:true,clip:true},D.asof).map(x=>x.id).join()'),'p100')
+assert.equal(run('pointFilterRows(pointArchive(),{rigPhoto:true},D.asof).some(x=>x.id==="p101")'),false)
+run('pointToggleBookmark("p100"); pointCompareToggle("p100"); pointCompareToggle("p102")')
+assert.equal(run('pointsUI.compare.length'),1)
+assert.match(get('screen').innerHTML,/Эта точка уже выбрана/)
+run('pointCompareToggle("p101")')
+assert.equal(run('pointsUI.compare.length'),2)
+assert.match(run('pointComparison()'),/300/)
+assert.match(run('pointComparison()'),/тесто/)
+assert.doesNotMatch(run('pointComparison()'),/соседняя приманка/)
+run('pointOpenHistory("p100")')
+assert.match(run('pointHistoryPane()'),/Показано 2 из 2/)
+assert.doesNotMatch(run('pointHistoryPane()'),/Вьюнок|соседняя приманка/)
+run('pointToggleWatch("p100");pointToggleWatch("m103")')
+assert.equal(run('pointsPrefs.watches.length'),1)
+assert.equal(run('pointNewReports(pointsPrefs.watches[0]).length'),0)
+const fresh={...precise,id:'p104',url:'https://t.me/rr4pepper/104',xy:'45:67',t:t+30}
+const alias={...fresh,id:'p105',url:'https://t.me/s/rr4pepper/104/',t:t+32}
+const correctedOld={...precise,id:'p106',url:'https://t.me/s/rr4pepper/100/',t:t+40}
+const late={...fresh,id:'p107',url:'https://t.me/rr4pepper/107',t:t-3}
+run('pointView("watch")')
+receive('data'+JSON.stringify({...seed,asof:t+60,rows:[...preciseRows,fresh,alias,correctedOld,late]}))
+assert.match(get('screen').innerHTML,/Отслеживаемые · \+1/)
+assert.equal(run('pointNewReports(pointsPrefs.watches[0]).length'),1)
+run('pointMarkRead(pointsPrefs.watches[0].key)')
+assert.equal(run('pointNewReports(pointsPrefs.watches[0]).length'),0)
+assert.equal(run('pointReadPrefs().watches.length'),1)
+assert.equal(run('pointReadPrefs().bookmarks.length'),1)
+receive('data'+JSON.stringify({...seed,asof:t+61,rows:[otherWater]}))
+run('pointView("saved");openFishingPointReport("p100")')
+assert.match(get('inside').innerHTML,/Сохранённая копия публикации/)
+assert.match(get('inside').innerHTML,/червь/)
+assert.doesNotMatch(get('inside').innerHTML,/тесто|<a\b[^>]*href=/i)
+assert.match(get('screen').innerHTML,/Закладки · 1/)
+run('pointToggleBookmark("p100")')
+assert.equal(run('pointReadPrefs().bookmarks.length'),0)
+console.log('Workspace: bookmarks survive archive eviction, exact history, filter provenance, independent comparison, watch baseline/dedup/refresh and mark-read OK')
