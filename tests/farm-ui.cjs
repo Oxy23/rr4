@@ -29,6 +29,17 @@ const ctx = vm.createContext({
 const run = code => vm.runInContext(code, ctx)
 const screen = () => get('screen').innerHTML
 const details = () => get('inside').innerHTML
+const catalog=JSON.parse(asset('guide-catalog.json'))
+const reelSizes=JSON.parse(asset('guide-reel-sizes.json'))
+const prefix='https://rf4map.ru/gear/reels/'
+for(const item of catalog.items){
+ if(item.role==='reel'&&item.source.startsWith(prefix)){
+  const size=reelSizes[item.source.slice(prefix.length)]
+  if(size)item.size=size
+ }
+}
+assert.equal(catalog.items.filter(x=>x.role==='reel'&&x.size).length,406)
+ctx.guideCatalogData=catalog
 run(['core.js','mini-guide-model.js','guide-reference.js','mini-guide.js','recent-points.js','shell.js'].filter(x=>fs.existsSync(path.join(__dirname,'..','desktop',x))).map(asset).join('\n'))
 receive('seed')
 assert.deepEqual(messages,['load','done','auto'])
@@ -59,6 +70,24 @@ assert.equal(run('guideProfile.nick'),'Рыбак')
 assert.equal(run('guideProfile.silver'),2500)
 
 assert.doesNotMatch(screen(),/<a\b[^>]*href=/i)
+run(`guideGearFacets={role:'rod',kind:'Карповое',size:''}`)
+assert.equal(run('guideGearResults().length'),44)
+assert.equal(run("guideGearResults().every(x=>x.item.kind==='Карповое')"),true)
+run(`guideGearFacets={role:'rod',kind:'@bottom',size:''}`)
+assert.equal(run('guideGearResults().length'),122)
+run(`guideGearFacets={role:'reel',kind:'Безынерционная',size:'2000'}`)
+assert.equal(run("guideGearResults().every(x=>x.item.role==='reel'&&x.item.kind==='Безынерционная'&&x.item.size==='2000')"),true)
+assert.ok(run("guideGearResults().some(x=>x.item.name==='Syberia Hydra Smart 25S')"))
+assert.match(run("guideSubtypeSelects(guideGearFacets,'quick')"),/Размер катушки/)
+run(`guideGearFacets=changeGuideFacets(guideGearFacets,'kind','Низкопрофильный байткастинг')`)
+assert.equal(run('guideGearFacets.size'),'')
+assert.match(run("guideSubtypeSelects(guideGearFacets,'quick')"),/value="LP"/)
+assert.doesNotMatch(run("guideSubtypeSelects(guideGearFacets,'quick')"),/value="2000"/)
+run(`guideGearFacets={role:'reel',kind:'',size:'@unknown'}`)
+assert.equal(run('guideGearResults().length'),3)
+run(`guideGearFacets=changeGuideFacets(guideGearFacets,'role','rod')`)
+assert.equal(run('guideGearFacets.size'),'')
+assert.equal(run('guideGearFacets.kind'),'')
 run('editGuide("skills")')
 assert.match(screen(), /Спиннинговая ловля %/)
 run('editGuide("transfer")')

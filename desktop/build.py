@@ -33,6 +33,14 @@ s=s.replace('<button onclick="about()"><b>OxyGen1um</b><small>Ур. 40 · Мои
 s=s.replace('/*STYLE*/','\n'.join(path.read_text('utf8') for path in [root/'style.css',base/'theme.css',base/'mini-guide.css']))
 catalog_file=base/'guide-catalog.json'
 catalog=json.loads(catalog_file.read_text('utf8')) if catalog_file.is_file() else {}
+reel_sizes=json.loads((base/'guide-reel-sizes.json').read_text('utf8'))
+reel_prefix='https://rf4map.ru/gear/reels/'
+for item in catalog.get('items',[]):
+    if item.get('role')=='reel' and item.get('source','').startswith(reel_prefix):
+        size=reel_sizes.get(item['source'][len(reel_prefix):])
+        if size:
+            item['size']=size
+
 catalog_js=json.dumps(catalog,ensure_ascii=False,separators=(',',':')).replace('<',r'\u003c')
 s=s.replace('/*SCRIPT*/','const guideCatalogData='+catalog_js+';\n'+'\n'.join((base/name).read_text('utf8') for name in
     ('core.js','mini-guide-model.js','guide-reference.js','mini-guide.js','recent-points.js','shell.js')))

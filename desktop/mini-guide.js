@@ -1,8 +1,9 @@
 let guideProfile=MiniGuide.normalize(read('miniGuide',{}))
 let guideEditor='',guideAdvanced=false,guideManual=false,guideIdentityDraft=null
-let guideGearQuery='',guideGearRole='',guideGearLimit=12
+let guideGearQuery='',guideGearLimit=12
+let guideGearFacets={role:'',kind:'',size:''}
 const guideFoldState={}
-let guidePrefill=null,guideCatalogFilter={q:'',role:'',limit:32}
+let guidePrefill=null,guideCatalogFilter={q:'',role:'',kind:'',size:'',limit:32}
 const GuideCatalog=typeof guideCatalogData!=='undefined'?guideCatalogData:{checked:'',coverage:[],items:[]}
 const guideCatalogItems=Array.isArray(GuideCatalog.items)?GuideCatalog.items:[]
 const guideRefs=()=>[...(typeof GuideReferences==='undefined'?[]:GuideReferences),...guideProfile.comparisons].filter(r=>r.method===guideProfile.method)
@@ -50,10 +51,18 @@ function guideReferenceSelect(form){
  return false
 }
 function guideReferenceFilter(form){
- const d=guideValues(form)
- guideCatalogFilter={q:d.q.trim().slice(0,90),role:d.role,limit:32}
+ guideCatalogFilter.q=guideValues(form).q.trim().slice(0,90)
+ guideCatalogFilter.limit=32
  render()
  return false
+}
+function guideCatalogFacet(field,control){
+ const draft=control.form?.elements.q?.value
+ if(typeof draft==='string')guideCatalogFilter.q=draft.trim().slice(0,90)
+ guideCatalogFilter=changeGuideFacets(guideCatalogFilter,field,control.value)
+ guideCatalogFilter.limit=32
+ render()
+ $(control.id)?.focus({preventScroll:true})
 }
 function guideCatalogUse(i,part){
  const item=guideCatalogItems[i]
@@ -119,17 +128,18 @@ function guideReferenceView(){
 function guideCatalogView(){
  const {q,role,limit}=guideCatalogFilter
  const query=MiniGuide.key(q)
- const found=guideCatalogItems.map((r,i)=>({...r,i})).filter(x=>(!role||x.role===role)&&(!query||
-   MiniGuide.key([x.name,x.kind,...(Array.isArray(x.aliases)?x.aliases:[])].join(' ')).includes(query)))
+ const found=guideCatalogItems.map((r,i)=>({...r,i})).filter(x=>guideMatchesFacets(x,guideCatalogFilter)&&(!query||
+   MiniGuide.key([x.name,x.kind,guideReelSize(x),...(Array.isArray(x.aliases)?x.aliases:[])].join(' ')).includes(query)))
  const coverage=(GuideCatalog.coverage||[]).map(x=>'<small>'+e(x.label)+' · '+e(x.count)+' · '+e(x.note||'')+'</small>').join('')
- const result=found.slice(0,limit).map(x=>'<div class="item line"><div><b>'+e(x.name)+'</b><small>'+e(x.kind||MiniGuide.roles[x.role]||'Другое')+
+ const result=found.slice(0,limit).map(x=>'<div class="item line"><div><b>'+e(x.name)+'</b><small>'+e(guideGearDetail(x))+
    ' · '+(x.level==null?'Уровень не указан':'от '+e(x.level)+' ур.')+' · '+(x.unavailable?'Снято с продажи':guideMoney(MiniGuide.number(x.price)))+'</small></div>'+
    (MiniGuide.roles[x.role]?'<div class="cmds">'+btn('Есть у меня','guideCatalogUse('+x.i+','+JSON.stringify('gear')+')')+
     (x.price!=null&&!x.unavailable?btn('В покупки','guideCatalogUse('+x.i+','+JSON.stringify('offers')+')'):'')+'</div>':'')+'</div>').join('')
  return '<p>Открытый каталог, не полный ассортимент игры. '+(GuideCatalog.checked?'Снимок на '+e(GuideCatalog.checked)+'. ':'')+'Пропуск цены не означает бесплатный товар.</p>'+
   '<details><summary>Покрытие каталога</summary><div class="guide-kit">'+(coverage||'<small>Нет загруженных категорий.</small>')+'</div></details>'+
-  '<form class="guide-form" onsubmit="return guideReferenceFilter(this)">'+guideInput('Поиск модели','q',q,'maxlength="90"')+
-  guideSelect('Категория','role',[['','Все'],...Object.entries(MiniGuide.roles),['other','Остальное']],role,false)+guideSubmit('Найти')+'</form>'+
+  '<form class="guide-form guide-catalog-filters" onsubmit="return guideReferenceFilter(this)">'+guideInput('Поиск модели','q',q,'maxlength="90"')+
+  guideFacetSelect('Тип снасти','catalog','role',[['','Все типы'],...guideRoleLabels.slice(1),['other','Остальное']],role)+
+  guideSubtypeSelects(guideCatalogFilter,'catalog')+guideSubmit('Найти')+'</form>'+
   '<small>Найдено '+found.length+'</small>'+(result||'<p>Нет моделей по этому фильтру.</p>')+
   (found.length>limit?btn('Показать ещё','guideCatalogFilter.limit+=32;render()'):'')
 }
@@ -303,16 +313,58 @@ function guideFarms(kit,p){
    '</div>'+btn('Отчёты',call('guideGoWater',w.name),'link')+'</div>'
  }).join('')+'<p>Оценка не обещает клёв: берём среднюю часть разброса между сессиями. Свои и публичные выезды не смешиваем.</p>'
 }
+// Use the source's explicit subtype and reel size, not digits in model names.
+const guideRoleLabels=[['','Все типы'],['rod','Удилища'],['reel','Катушки'],['line','Лески и шнуры'],['end','Крючки и поводки'],['rig','Оснастки и наживки']]
+const guideKindSort=new Intl.Collator('ru',{numeric:true})
+const guideBottomRods=new Set(['Фидер','Пикер','Карповое'])
+const guideReelSize=item=>item.role==='reel'&&typeof item.size==='string'&&item.size?item.size:''
+function guideMatchKind(item,kind){
+ return !kind||(kind==='@bottom'&&item.role==='rod'?guideBottomRods.has(item.kind):item.kind===kind)
+}
+function guideMatchesFacets(item,{role='',kind='',size=''}){
+ return (!role||item.role===role)&&guideMatchKind(item,kind)&&
+  (!size||(item.role==='reel'&&(guideReelSize(item)||'@unknown')===size))
+}
+function changeGuideFacets(state,field,value){
+ if(field==='role')return {...state,role:value,kind:'',size:''}
+ if(field==='kind')return {...state,kind:value,size:''}
+ if(field==='size')return {...state,size:value}
+ return state
+}
+function guideGearDetail(item){
+ const kind=item.kind||MiniGuide.roles[item.role]||'Другое'
+ return item.role==='reel'?kind+' · '+(guideReelSize(item)?'размер '+guideReelSize(item):'размер не указан'):kind
+}
+function guideFacetSelect(label,where,field,options,selected){
+ const fn=where==='catalog'?'guideCatalogFacet':'guideQuickFacet'
+ return '<label>'+e(label)+'<select id="guide-'+where+'-'+field+'" onchange="'+e(fn+'('+JSON.stringify(field)+',this)')+'">'+
+  options.map(([value,name])=>'<option value="'+e(value)+'" '+(value===selected?'selected':'')+'>'+e(name)+'</option>').join('')+'</select></label>'
+}
+function guideSubtypeSelects({role,kind,size},where){
+ if(!role)return ''
+ const rows=guideCatalogItems.filter(x=>x.role===role)
+ const kinds=[...new Set(rows.map(x=>x.kind).filter(Boolean))].sort(guideKindSort.compare)
+ const all=[['','Все подтипы']]
+ if(role==='rod'&&kinds.some(k=>guideBottomRods.has(k)))all.push(['@bottom','Донные (фидеры, пикеры, карповые)'])
+ const label=role==='rod'?'Тип удилища':role==='reel'?'Тип катушки':'Подтип снасти'
+ const kindsHTML=kinds.length>1?guideFacetSelect(label,where,'kind',[...all,...kinds.map(k=>[k,k])],kind):''
+ if(role!=='reel')return kindsHTML
+ const matching=rows.filter(x=>guideMatchKind(x,kind))
+ const sizes=[...new Set(matching.map(guideReelSize).filter(Boolean))].sort(guideKindSort.compare)
+ const options=[['','Все размеры'],...sizes.map(v=>[v,v])]
+ if(matching.some(x=>!guideReelSize(x)))options.push(['@unknown','Не указан'])
+ return kindsHTML+(options.length>1?guideFacetSelect('Размер катушки',where,'size',options,size):'')
+}
 // Keep search and quantity editing in place without rebuilding the profile form.
 const guideGearIndex=guideCatalogItems.map((item,i)=>({
- item,i,search:MiniGuide.key([item.name,item.kind,...(Array.isArray(item.aliases)?item.aliases:[])].join(' ')),
+ item,i,search:MiniGuide.key([item.name,item.kind,guideReelSize(item),...(Array.isArray(item.aliases)?item.aliases:[])].join(' ')),
  name:MiniGuide.key(item.name),model:MiniGuide.modelKey(item.name)
 })).filter(x=>Object.hasOwn(MiniGuide.roles,x.item.role))
 function guideGearResults(){
  const tokens=guideGearQuery.trim().split(/\s+/).map(MiniGuide.key).filter(Boolean)
- if(!tokens.length&&!guideGearRole)return []
+ if(!tokens.length&&!guideGearFacets.role)return []
  const exact=MiniGuide.key(guideGearQuery)
- return guideGearIndex.filter(x=>(!guideGearRole||x.item.role===guideGearRole)&&tokens.every(t=>x.search.includes(t)))
+ return guideGearIndex.filter(x=>guideMatchesFacets(x.item,guideGearFacets)&&tokens.every(t=>x.search.includes(t)))
   .sort((a,b)=>(b.name===exact||b.model===exact)-(a.name===exact||a.model===exact))
 }
 function guideSearchInput(value){
@@ -320,9 +372,13 @@ function guideSearchInput(value){
  guideGearLimit=12
  guideRefreshGear(false)
 }
-function guideSearchRole(value){
- guideGearRole=value
+function guideQuickFacet(field,control){
+ guideGearFacets=changeGuideFacets(guideGearFacets,field,control.value)
  guideGearLimit=12
+ if(field!=='size'){
+  $('guide-quick-subtypes').innerHTML=guideSubtypeSelects(guideGearFacets,'quick')
+  if(field==='kind')$(control.id)?.focus({preventScroll:true})
+ }
  guideRefreshGear(false)
 }
 function guideSearchEnter(event){
@@ -334,12 +390,12 @@ function guideSearchEnter(event){
 }
 function guideGearMatchesHTML(){
  const rows=guideGearResults()
- if(!rows.length)return (guideGearQuery.trim()||guideGearRole)?'<p class="guide-muted">Ничего не найдено. Проверь название или добавь снасть вручную ниже.</p>':''
+ if(!rows.length)return (guideGearQuery.trim()||guideGearFacets.role)?'<p class="guide-muted">Ничего не найдено. Проверь название или добавь снасть вручную ниже.</p>':''
  const owned=new Map(guideProfile.gear.map(x=>[MiniGuide.sku(x),x.qty]))
  return '<div class="guide-results">'+rows.slice(0,guideGearLimit).map(({item,i})=>{
   const count=owned.get(MiniGuide.sku({...item,method:guideProfile.method}))||0
   return '<div class="guide-gear-row"><div><strong>'+e(item.name)+'</strong><small>'+
-   e(item.kind||MiniGuide.roles[item.role])+(count?' · в списке: '+count:'')+'</small></div>'+
+   e(guideGearDetail(item))+(count?' · в списке: '+count:'')+'</small></div>'+
    '<button type="button" class="guide-add" onclick="guideQuickAdd('+i+')" aria-label="'+e('Добавить '+item.name)+'">+ Добавить</button></div>'
  }).join('')+'</div><small class="guide-muted">Показано '+Math.min(rows.length,guideGearLimit)+' из '+rows.length+'</small>'+
  (rows.length>guideGearLimit?btn('Ещё модели','guideGearLimit+=12;guideRefreshGear(false);document.querySelectorAll(".guide-add")[guideGearLimit-12]?.focus()'):'')
@@ -463,11 +519,11 @@ function guideManualForm(){
 }
 function guideGearView(){
  const modes=Object.entries(MiniGuide.methods).map(([k,v])=>[k,v.label])
- const roleLabels=[['','Все типы'],['rod','Удилища'],['reel','Катушки'],['line','Лески и шнуры'],['end','Крючки и поводки'],['rig','Оснастки и наживки']]
  return '<div class="guide-pickers"><label>Способ ловли<select id="guide-method" onchange="guideChangeMethod(this.value)">'+
  modes.map(([value,label])=>'<option value="'+e(value)+'" '+(guideProfile.method===value?'selected':'')+'>'+e(label)+'</option>').join('')+'</select></label>'+
  '<label class="guide-search-label">Найти снасть<input type="search" id="guide-gear-search" value="'+e(guideGearQuery)+'" maxlength="90" autocomplete="off" placeholder="Например, Fortuna FD420" oninput="guideSearchInput(this.value)" onkeydown="guideSearchEnter(event)"></label>'+
- '<label>Тип снасти<select id="guide-gear-role" onchange="guideSearchRole(this.value)">'+roleLabels.map(([value,label])=>'<option value="'+e(value)+'" '+(guideGearRole===value?'selected':'')+'>'+e(label)+'</option>').join('')+'</select></label></div>'+
+ guideFacetSelect('Тип снасти','quick','role',guideRoleLabels,guideGearFacets.role)+
+ '<div id="guide-quick-subtypes">'+guideSubtypeSelects(guideGearFacets,'quick')+'</div></div>'+
  '<div id="guide-gear-matches">'+guideGearMatchesHTML()+'</div><p id="guide-gear-status" class="guide-muted" role="status"></p>'+
  '<details class="guide-manual" '+(guideManual?'open':'')+' ontoggle="guideManual=this.open"><summary>Нет в каталоге? Добавить вручную</summary>'+guideManualForm()+'</details>'+
  '<div id="guide-gear-owned">'+guideGearOwnedHTML()+'</div>'

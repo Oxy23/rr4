@@ -49,3 +49,7 @@
 #guide-gear-owned h3 span{color:var(--dim);font-size:12px;font-weight:400;margin-left:6px}
 @media(max-width:1090px){.guide-dashboard{grid-template-columns:1fr}}
 @media(max-width:785px){.guide-identity{grid-template-columns:repeat(2,minmax(0,1fr))}.guide-pickers{grid-template-columns:1fr}}
+#guide-quick-subtypes{display:grid;grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
+#guide-quick-subtypes:empty{display:none}
+#guide-quick-subtypes>label:only-child{grid-column:1/-1}
+@media(max-width:785px){#guide-quick-subtypes{grid-template-columns:1fr}}
