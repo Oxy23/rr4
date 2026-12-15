@@ -134,6 +134,8 @@ dialog.photo-viewer{padding:0;width:min(1440px,98vw);max-width:98vw;height:min(9
 .photo-pan{display:flex;overflow:auto;scrollbar-gutter:stable both-edges;overscroll-behavior:contain}
 .photo-pan:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}
 .photo-full-image{flex:none;display:block;width:auto;height:auto;max-width:none;max-height:none;margin:auto}
+.photo-full-image.photo-pixels{image-rendering:pixelated}
+.photo-pan.dragging{cursor:grabbing;user-select:none}
 .photo-full-image[hidden],.photo-full-failure[hidden]{display:none}
 .photo-full-failure{margin:auto;padding:16px;text-align:center}
 @media(max-width:600px){

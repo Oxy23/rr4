@@ -28,8 +28,8 @@ for(const x of D.rows){
 }
 }
 dedupe()
-const tabs=['Фарм','Сводка','Динамика','Синяк','Море','Турнир'],titles=['Фарм серебра','Аналитика клёва','Изменения клёва','Редкие трофеи','Норвежское море','Турнирный помощник']
-const icons=['M3 19V9h4v10zM10 19V5h4v14zM17 19V2h4v17z','M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z','M2 14h4l4-10 4 16 4-10 2 4h3','M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z','M3 16l9-13 9 13-9-3zM2 20q3-2 5 0t5 0 5 0 5 0','M6 3h12v5a6 6 0 0 1-12 0zM6 5H2q0 7 5 7M18 5h4q0 7-5 7M12 14v6m-5 1h10']
+const tabs=['Фарм','Сводка','Динамика','Синяк','Море','Турнир','Профиль','Точки ловли'],titles=['Фарм серебра','Аналитика клёва','Изменения клёва','Редкие трофеи','Норвежское море','Турнирный помощник','Профиль и мини-гайд','Точки ловли']
+const icons=['M3 19V9h4v10zM10 19V5h4v14zM17 19V2h4v17z','M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z','M2 14h4l4-10 4 16 4-10 2 4h3','M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z','M3 16l9-13 9 13-9-3zM2 20q3-2 5 0t5 0 5 0 5 0','M6 3h12v5a6 6 0 0 1-12 0zM6 5H2q0 7 5 7M18 5h4q0 7-5 7M12 14v6m-5 1h10','M20 21v-2a5 5 0 0 0-5-5H9a5 5 0 0 0-5 5v2zM16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0z','M12 22S5 15 5 9a7 7 0 1 1 14 0c0 6-7 13-7 13zM15 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0z']
 let tab=0,lake='',q='',hours=24,mode='lake',farmOnly=false,view='reports',rareOnly=false
 let goals=read('goals',[]),done=read('done',[])
 
@@ -46,7 +46,7 @@ function redraw(){
  (tab===1?pick([['reports','Отчёты'],['farm','Точки фарма'],['stats','Рекорды за сутки'],['book','Справочник наживок']],view,'view=this.value;redraw()')+(view==='farm'||view==='reports'?pick([['','Все источники'],...unique(D.rows.map(x=>x.src)).map(s=>[s,s])],sourceOnly,'sourceOnly=this.value;render()'):''):tab===2?pick([['lake','Водоёмы'],['fish','Рыбы'],['point','Точки'],['bait','Наживки']],mode,'mode=this.value;render()'):tab===3?btn(rareOnly?'Все виды':'Мои цели','rareOnly=!rareOnly;redraw()',rareOnly?'active':''):'')+'</div>'
  render()
 }
-function render(){$('screen').innerHTML=[farms,summary,trends,rares,marine,contest][tab]()}
+function render(){guideProfileLabel();$('screen').innerHTML=[farms,summary,trends,rares,marine,contest,miniGuideScreen,recentPointsScreen][tab]()}
 const recent=(a,h=hours)=>a.filter(r=>r.t>D.asof-h*3600&&r.t<=D.asof)
 const match=r=>(!lake||r.lake===lake)&&norm([r.fish,r.xy,r.spot,r.lake,r.bait,r.note].join(' ')).includes(norm(q))
 const list=(a,n=60)=>a.length?a.slice(0,n).map(x=>'<div class="item"><div class="line"><b>'+e(x.fish||'Отчёт о фарме')+

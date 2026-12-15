@@ -110,8 +110,10 @@ class Oxygen : Form {
                 await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,f);
             if(await web.ExecuteScriptAsync("(() => {const row=document.querySelector('.farm-row[data-id=p119801]'); if(!row)return false; row.click(); const detail=document.querySelector('#modal .farm-report'); const ok=!!detail&&detail.innerText.includes('56:50')&&detail.innerText.includes('Zenith Etalon Mugga')&&!detail.querySelector('a[href]'); document.querySelector('#modal').close(); return ok;})()")!="true")
                 throw new Exception("The farm row did not open its original report");
-            if(await web.ExecuteScriptAsync("Array.from({length:6},(_,i)=>{nav(i);return document.querySelector('#screen').innerText.trim().length>0&&!document.querySelector('#screen a[href]')}).every(Boolean)")!="true")
+            if(await web.ExecuteScriptAsync("Array.from({length:8},(_,i)=>{nav(i);return document.querySelector('#screen').innerText.trim().length>0&&!document.querySelector('#screen a[href]')}).every(Boolean)")!="true")
                 throw new Exception("One or more screens did not render");
+            if(await web.ExecuteScriptAsync("nav(7); !!document.querySelector('#recent-points') && latestFishingPoints(D.rows,D.asof).length===20")!="true")
+                throw new Exception("Recent fishing reports did not render");
         }catch(Exception ex){Log(ex.ToString());Environment.ExitCode=2;}
         Close();
     }

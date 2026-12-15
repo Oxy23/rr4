@@ -29,35 +29,66 @@ function photoURL(raw){
 function reportPhotos(r){
  if(!Array.isArray(r.photos))return []
  return r.photos.slice(0,10).map((raw,i)=>{
-   const remote=photoURL(raw), original=photoURL(r.photoOriginals?.[i]), name=r.id+'-'+i+'.jpg'
-   const cached=bridge&&/^[pgv]\d+-\d\.jpg$/.test(name)&&Array.isArray(D.albums)&&D.albums.includes(name)
-   const local=cached?'https://albums.oxygen.example/'+name:''
-   const candidates=unique([original,local,remote].filter(Boolean))
-   const preview=unique([local,remote,original].filter(Boolean))
-   return {i,src:candidates[0],fallbacks:candidates.slice(1),preview,label:r.labels?.[i]||'Фото '+(i+1)}
+   const key=r.id+'-'+i, oldName=key+'.jpg'
+   const variants=r.photoVariants?.[i]
+   const remote=unique([r.photoOriginals?.[i],...(Array.isArray(variants)?variants.slice(0,2):[]),raw].map(photoURL).filter(Boolean))
+   const current=Array.isArray(D.photoCache?.[key])?D.photoCache[key]:[]
+   const cached=current.filter(p=>p&&remote.includes(p.url)&&typeof p.file==='string'&&p.file.startsWith(key+'-'))
+     .map(p=>photoCacheURL('https://albums.oxygen.example/'+p.file)).filter(Boolean)
+   // Pre-migration entries lack a URL fingerprint. Only retain legacy
+   // fallbacks for albums with fixed, reviewed attachment indices.
+   const legacy=r.verified&&!D.photoCache&&Array.isArray(D.albums)&&D.albums.includes(oldName)
+     ?photoCacheURL('https://albums.oxygen.example/'+oldName):''
+   const candidates=unique([...remote,...cached,legacy].filter(Boolean))
+   const comparison=unique([...remote,...cached])
+   const preview=unique([...cached,legacy,photoURL(raw),...remote].filter(Boolean))
+   return {i,src:candidates[0],candidates,comparison,preview,label:r.labels?.[i]||'Фото '+(i+1)}
  }).filter(p=>p.src)
 }
 
 function farmImage(p,thumb=false){
- const [src,...fallbacks]=thumb?p.preview:[p.src,...p.fallbacks]
+ const [src,...fallbacks]=thumb?p.preview:p.candidates
  const fallback=fallbacks.length?' data-fallback="'+e(fallbacks[0])+'"':''
  const rest=fallbacks.length>1?' data-next-fallback="'+e(fallbacks[1])+'"':''
- return '<img src="'+e(src)+'"'+fallback+rest+(thumb?' loading="lazy"':'')+' decoding="async" referrerpolicy="no-referrer" alt="'+e(p.label)+'" onload="farmPhotoSize(this)" onerror="farmPhotoError(this)">'
+ const queue=fallbacks.length>2?' data-more-fallbacks="'+e(JSON.stringify(fallbacks.slice(2)))+'"':''
+ const attrs=thumb?' loading="lazy"':' data-compare="'+e(JSON.stringify(p.comparison))+'"'
+ return '<img src="'+e(src)+'"'+fallback+rest+queue+attrs+' decoding="async" referrerpolicy="no-referrer" alt="'+e(p.label)+'" onload="farmPhotoSize(this)" onerror="farmPhotoError(this)">'
 }
 
 function photoCacheURL(raw){
- return bridge&&typeof raw==='string'&&/^https:\/\/albums\.oxygen\.example\/[pgv]\d+-\d\.jpg$/.test(raw)?raw:''
+ return bridge&&typeof raw==='string'&&/^https:\/\/albums\.oxygen\.example\/[mpgv]\d+-\d(?:-[a-f0-9]{16})?\.jpg$/.test(raw)?raw:''
 }
 
+function photoSources(raw){
+ try{
+   const urls=JSON.parse(raw)
+   if(Array.isArray(urls))return unique(urls.slice(0,8).map(s=>photoURL(s)||photoCacheURL(s)).filter(Boolean))
+ }catch{}
+ return []
+}
+
+function setPhotoFallbacks(img,urls){
+ for(const key of ['fallback','nextFallback','moreFallbacks'])delete img.dataset[key]
+ if(urls[0])img.dataset.fallback=urls[0]
+ if(urls[1])img.dataset.nextFallback=urls[1]
+ if(urls.length>2)img.dataset.moreFallbacks=JSON.stringify(urls.slice(2))
+}
+
+const failedPhotoURLs=new WeakMap()
+
 function farmPhotoError(img){
+ const current=img.currentSrc||img.src
+ if(current){
+   const failed=failedPhotoURLs.get(img)||new Set()
+   failed.add(current)
+   failedPhotoURLs.set(img,failed)
+ }
  const fallback=photoURL(img.dataset.fallback)||photoCacheURL(img.dataset.fallback)
- const next=img.dataset.nextFallback
- delete img.dataset.fallback
- delete img.dataset.nextFallback
- if(next)img.dataset.fallback=next
+ setPhotoFallbacks(img,[img.dataset.nextFallback,...photoSources(img.dataset.moreFallbacks)].filter(Boolean))
  if(fallback){img.src=fallback;return}
  img.hidden=true
  const frame=img.parentElement
+ if(!frame)return
  frame.classList.add('expired')
  if(frame.classList.contains?.('album-photo')){
    frame.disabled=true
@@ -65,24 +96,55 @@ function farmPhotoError(img){
  }
 }
 
-function farmPhotoSize(img){
+function showPhotoSize(img){
  if(!img.naturalWidth||!img.naturalHeight)return
  const frame=img.parentElement
- if(!frame.classList.contains('album-photo'))return
+ if(!frame?.classList.contains('album-photo'))return
  const gallery=frame.closest('.album')
  const output=gallery.querySelector('.photo-resolution')
- // Show the actual decoded size, not the advertised size or displayed size.
- const small=Math.max(img.naturalWidth,img.naturalHeight)<1000
  img.style.setProperty('--photo-native-width',img.naturalWidth/Math.max(1,window.devicePixelRatio||1)+'px')
- output.textContent=img.naturalWidth+' × '+img.naturalHeight+' пикс.'+(small?' · Снимка большего размера нет':'')
+ output.textContent=img.naturalWidth+' × '+img.naturalHeight+' пикс.'+
+   (img.naturalWidth<1000?' · Небольшой снимок':'')+
+   (photoCacheURL(img.currentSrc||img.src)?' · Локальная копия':'')
  frame.disabled=false
  frame.classList.remove('expired')
+}
+
+// Measure decoded dimensions rather than guessing from URLs, file sizes or
+// the source's advertised widths. Only inspect variants of the selected photo.
+function farmPhotoSize(img){
+ showPhotoSize(img)
+ const frame=img.parentElement
+ if(!frame?.classList.contains('album-photo')||!img.naturalWidth||!img.naturalHeight||img.dataset.compared)return
+ img.dataset.compared='true'
+ const url=img.currentSrc||img.src
+ const versions=photoSources(img.dataset.compare)
+ let best=img
+ const score=image=>image.naturalWidth*image.naturalHeight
+ const rank=url=>{const i=versions.indexOf(url);return i<0?versions.length:i}
+ const failed=failedPhotoURLs.get(img)
+ for(const alternative of versions.filter(v=>v!==url&&!failed?.has(v))){
+   const probe=new Image()
+   probe.decoding='async'
+   probe.referrerPolicy='no-referrer'
+   probe.alt=img.alt
+   probe.onload=()=>{
+     if(!frame.isConnected||frame.querySelector('img')!==best||!probe.naturalWidth||!probe.naturalHeight)return
+     if(score(probe)<score(best)||score(probe)===score(best)&&rank(alternative)>=rank(best.currentSrc||best.src))return
+     best.replaceWith(probe)
+     best=probe
+     showPhotoSize(best)
+     const viewer=frame.closest('.album').querySelector('.photo-viewer[open]')
+     if(viewer)viewer.querySelector('.photo-full-image').src=alternative
+   }
+   probe.src=alternative
+ }
 }
 
 function selectPhoto(button){
  const gallery=button.closest('.album')
  const frame=gallery.querySelector('.album-photo')
-  gallery.querySelectorAll('.album-thumb').forEach(el=>el.setAttribute('aria-pressed',el===button))
+ gallery.querySelectorAll('.album-thumb').forEach(el=>el.setAttribute('aria-pressed',el===button))
  frame.classList.remove('expired')
  frame.disabled=true
  gallery.querySelector('.photo-resolution').textContent='Загрузка снимка…'
@@ -90,19 +152,18 @@ function selectPhoto(button){
  gallery.querySelector('.photo-caption').textContent=caption
  // A thumbnail may be expired or a separate smaller asset. Never clone it
  // into the main view; decode this item's permitted larger source instead.
- const [raw,...alternatives]=JSON.parse(button.dataset.sources)
+ const [url,...alternatives]=photoSources(button.dataset.sources)
  const img=document.createElement('img')
  img.alt=caption
  img.referrerPolicy='no-referrer'
  img.decoding='async'
  img.onload=()=>farmPhotoSize(img)
  img.onerror=()=>farmPhotoError(img)
+ img.dataset.compare=button.dataset.compare
  frame.querySelector('img').replaceWith(img)
- const safe=unique([raw,...alternatives].map(s=>photoURL(s)||photoCacheURL(s)).filter(Boolean))
- if(!safe.length){farmPhotoError(img);return}
- if(safe[1])img.dataset.fallback=safe[1]
- if(safe[2])img.dataset.nextFallback=safe[2]
- img.src=safe[0]
+ if(!url){farmPhotoError(img);return}
+ setPhotoFallbacks(img,alternatives)
+ img.src=url
  if(img.complete&&img.naturalWidth)farmPhotoSize(img)
 }
 function photoFit(valid,viewport,ratio=window.devicePixelRatio||1){
@@ -116,20 +177,39 @@ function renderPhotoZoom(viewer){
  if(!img.naturalWidth||!img.naturalHeight)return
  const fit=Math.min(photoFit(img.naturalWidth,pan.clientWidth),photoFit(img.naturalHeight,pan.clientHeight)*img.naturalWidth/img.naturalHeight)
  const actual=img.naturalWidth/Math.max(1,window.devicePixelRatio||1)
- const native=viewer.dataset.zoom==='native'
- const shown=Math.max(1,Math.floor(native?actual:fit))
+ const mode=viewer.dataset.zoom
+ const shown=Math.max(1,Math.floor(mode==='pixels'?actual*2:mode==='native'?actual:fit))
  img.style.width=shown+'px'
+ img.classList.toggle('photo-pixels',mode==='pixels')
  img.hidden=false
  viewer.querySelector('.photo-full-failure').hidden=true
- viewer.querySelector('.photo-fit').setAttribute('aria-pressed',!native)
- viewer.querySelector('.photo-native').setAttribute('aria-pressed',native)
- viewer.querySelector('.photo-full-size').textContent=img.naturalWidth+' × '+img.naturalHeight+' px'
- if(!native){pan.scrollLeft=0;pan.scrollTop=0}
+ viewer.querySelector('.photo-fit').setAttribute('aria-pressed',mode==='fit')
+ viewer.querySelector('.photo-native').setAttribute('aria-pressed',mode==='native')
+ viewer.querySelector('.photo-pixel-zoom').setAttribute('aria-pressed',mode==='pixels')
+ viewer.querySelector('.photo-full-size').textContent=img.naturalWidth+' × '+img.naturalHeight+' пикс.'+
+   (mode==='pixels'?' · Пиксели увеличены, деталей не добавлено':'')
+ if(mode==='fit'){pan.scrollLeft=0;pan.scrollTop=0}
 }
 
 function photoZoom(viewer,mode){
  viewer.dataset.zoom=mode
  renderPhotoZoom(viewer)
+}
+
+function dragPhoto(pan,event){
+ if(event.type==='pointerdown'){
+   if(event.pointerType!=='mouse'||event.button!==0||pan.scrollWidth<=pan.clientWidth&&pan.scrollHeight<=pan.clientHeight)return
+   pan.photoDrag={x:event.clientX,y:event.clientY,left:pan.scrollLeft,top:pan.scrollTop}
+   pan.setPointerCapture(event.pointerId)
+   pan.classList.add('dragging')
+   event.preventDefault()
+ }else if(event.type==='pointermove'&&pan.photoDrag){
+   pan.scrollLeft=pan.photoDrag.left+pan.photoDrag.x-event.clientX
+   pan.scrollTop=pan.photoDrag.top+pan.photoDrag.y-event.clientY
+ }else if(event.type==='lostpointercapture'){
+   pan.photoDrag=null
+   pan.classList.remove('dragging')
+ }
 }
 
 function openPhotoViewer(button){
@@ -186,14 +266,15 @@ function album(r){
    '<button class="album-photo" aria-label="Открыть фото крупно" disabled onclick="openPhotoViewer(this)">'+
    farmImage(main)+'<span>Источник не передал доступный снимок.</span></button>'+
    '<div class="line"><b class="photo-caption">'+e(title(main))+'</b><small class="photo-resolution" aria-live="polite">Загрузка снимка…</small></div>'+
-   '<div class="album-strip">'+photos.map(p=>'<button class="album-thumb" data-sources="'+e(JSON.stringify([p.src,...p.fallbacks]))+'" aria-label="'+e(title(p))+'" aria-pressed="'+(p===main)+'" onclick="selectPhoto(this)">'+
+   '<div class="album-strip">'+photos.map(p=>'<button class="album-thumb" data-sources="'+e(JSON.stringify(p.candidates))+'" data-compare="'+e(JSON.stringify(p.comparison))+'" aria-label="'+e(title(p))+'" aria-pressed="'+(p===main)+'" onclick="selectPhoto(this)">'+
    farmImage(p,true)+'<span>'+e(p.label)+'</span></button>').join('')+'</div>'+
    '<dialog class="photo-viewer" aria-label="Снимок из отчёта" data-zoom="fit" onclose="if(this.contains(document.fullscreenElement))document.exitFullscreen().catch(()=>{})">'+
    '<div class="photo-stage"><div class="photo-full-tools"><div><b class="photo-full-caption"></b><small class="photo-full-size" aria-live="polite"></small></div>'+
    '<div class="cmds"><button class="photo-fit" aria-pressed="true" onclick="photoZoom(this.closest(\'dialog\'),\'fit\')">Вписать</button>'+
    '<button class="photo-native" aria-pressed="false" onclick="photoZoom(this.closest(\'dialog\'),\'native\')">1:1</button>'+
+   '<button class="photo-pixel-zoom" aria-pressed="false" title="Увеличить исходные пиксели без дорисовки" onclick="photoZoom(this.closest(\'dialog\'),\'pixels\')">Пиксели ×2</button>'+
    '<button onclick="photoFullscreen(this)">Полный экран</button><button aria-label="Закрыть фото" onclick="this.closest(\'dialog\').close()">×</button></div></div>'+
-   '<div class="photo-pan" tabindex="0" aria-label="Фотография. Если снимок больше окна, прокручивай его.">'+
+   '<div class="photo-pan" tabindex="0" aria-label="Фотография. Если снимок больше окна, перетаскивай или прокручивай его." onpointerdown="dragPhoto(this,event)" onpointermove="dragPhoto(this,event)" onlostpointercapture="dragPhoto(this,event)">'+
    '<img class="photo-full-image" referrerpolicy="no-referrer" alt="" hidden onload="renderPhotoZoom(this.closest(\'dialog\'))" onerror="photoLargeError(this)">'+
    '<p class="photo-full-failure" hidden>Источник не передал доступный снимок.</p></div></div></dialog></div>'
 }
@@ -399,9 +480,9 @@ function install(raw){
         !Number.isFinite(incoming.asof)||!Array.isArray(incoming.errors)||
         !['w','stats','sea','zones'].every(k=>Array.isArray(incoming[k])))throw Error()
      const prev=D
-     try{D=incoming;dedupe();refreshFailed=false;if(tab!==5)redraw()}
+     try{D=incoming;dedupe();refreshFailed=false;if(tab!==5&&tab!==6)redraw()}
      catch(err){D=prev;dedupe();throw err}
-   }else if(tab!==5)redraw()
+   }else if(tab!==5&&tab!==6)redraw()
    $('sync').disabled=false
    $('sync').textContent='Обновить'
    $('status').textContent=D.refresh?.farmSources?.length===0?'Открыт архив':

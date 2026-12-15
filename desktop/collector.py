@@ -1,5 +1,6 @@
 """Downloads ordinary public pages for the local desktop cache."""
 import sys,os,time,json,re,html
+from hashlib import sha256
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 import oxygen as core
@@ -8,7 +9,7 @@ from urllib.request import build_opener, HTTPRedirectHandler, Request
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from threading import Lock
-from fishing import images,album,posts,enrich,apply_verified
+from fishing import images,fill_album,photo_versions,restore_album,posts,enrich,apply_verified
 base=Path(__file__).resolve().parent
 cache=base.parent/'.probe'
 initial='--initial' in sys.argv
@@ -87,7 +88,7 @@ def telegram(old):
             if temp:row['note']=temp[1].strip()+' · '+row['note']
             row['fish']=re.sub(' {2,}',' / ',row['fish'])
             row['body']=body[:8000]
-            row['photos']=album(raw)
+            fill_album(row,raw)
             row['farm'] |= bool(re.search(r'\bфарм\w*',body,re.I))
             result.append(row)
     if initial:
@@ -120,7 +121,7 @@ def channels():
                 part=list(core.pepper(page))
                 for r in part:
                     raw=parts[r['id'][1:]]
-                    r['photos']=album(raw)
+                    fill_album(r,raw)
                     msg=re.search('tgme_widget_message_text[^>]*>(.*?)</div>',raw,re.S)
                     if msg:r['body']=core.plain(msg[1]).split('✍')[0].strip()[:8000]
                     r['farm']=True
@@ -147,34 +148,101 @@ def points():
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args):return None
 
+PHOTO_LIMIT=5_000_000
+ALBUM_BUDGET=72_000_000
+JPEG_SOF={0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf}
+
+def jpeg_size(data):
+    """Read coded JPEG dimensions without decoding or resizing the file."""
+    if not data.startswith(b'\xff\xd8'):return
+    i=2
+    while i+9<len(data) and data[i]==255:
+        while i<len(data) and data[i]==255:i+=1
+        if i+2>=len(data):return
+        marker=data[i]
+        i+=1
+        length=int.from_bytes(data[i:i+2],'big')
+        if length<2 or i+length>len(data) or marker in (0xDA,0xD9):return
+        if marker in JPEG_SOF and length>=8:
+            h=int.from_bytes(data[i+3:i+5],'big')
+            w=int.from_bytes(data[i+5:i+7],'big')
+            if 1<=w<=16384 and 1<=h<=16384 and w*h<=40_000_000:return w,h
+            return
+        i+=length
+
+def cached_photo(path):
+    try:
+        size=path.stat().st_size
+        if not 16<=size<=PHOTO_LIMIT:return
+        with path.open('rb') as f:
+            header=f.read(256_000)
+            f.seek(-2,2)
+            if f.read()!=b'\xff\xd9':return
+        dims=jpeg_size(header)
+        if dims:return (*dims,size)
+    except OSError:pass
+
 def cache_photos(d):
-    # Only public Telegram preview JPEGs. No cookie store, credentials or redirects.
+    # Preserve the source's JPEG bytes. The exact URL fingerprint prevents a
+    # changed attachment at an old index from inheriting another image.
     folder=Path(os.environ['LOCALAPPDATA'])/'Oxygen Desktop'/'Albums'
     folder.mkdir(parents=True,exist_ok=True)
-    keep=set()
-    todo=[]
+    wanted={}
     for r in sorted(d['rows'],key=lambda x:(not x.get('earn'),-x['t'])):
-        if not r['farm'] or r['t']<time.time()-14*86400 or not re.fullmatch('[pgv][0-9]+',r['id']):continue
-        for i,url in enumerate(images(r.get('photos',[]))):
-            if not url.startswith('https://cdn') or len(keep)>=150:continue
-            name=r['id']+'-'+str(i)+'.jpg'
-            keep.add(name)
-            if not (folder/name).exists():todo.append((name,url))
-    def grab(pair):
-        name,url=pair
+        if not r['farm'] or r['t']<time.time()-14*86400 or not re.fullmatch('[mpgv][0-9]+',r['id']):continue
+        for i,_ in enumerate((r.get('photos') or [])[:10]):
+            key=r['id']+'-'+str(i)
+            for url in photo_versions(r,i)[:2]:
+                if len(wanted)>=150:break
+                digest=sha256(url.encode()).hexdigest()[:16]
+                wanted[key+'-'+digest+'.jpg']=(key,url)
+    total=0
+    kept={}
+    present=set()
+    for name in wanted:
+        item=cached_photo(folder/name)
+        if item:
+            present.add(name)
+            if total+item[2]<=ALBUM_BUDGET:
+                total+=item[2]
+                kept[name]=item
+    budget_lock=Lock()
+    def grab(name):
+        nonlocal total
+        _,url=wanted[name]
+        host=urlsplit(url).hostname
+        with request_lock:
+            if host in blocked_hosts:return
         try:
             time.sleep(.45)
+            with request_lock:
+                if host in blocked_hosts:return
             with build_opener(NoRedirect()).open(Request(url,headers={'User-Agent':'OxygenRF4/1.0 (personal public report reader)'}),timeout=5) as conn:
-                data=conn.read(800001)
-            if len(data)>800000 or not data.startswith(b'\xff\xd8') or not data.endswith(b'\xff\xd9'):return
-            tmp=folder/(name+'.part')
-            tmp.write_bytes(data)
-            tmp.replace(folder/name)
+                data=conn.read(PHOTO_LIMIT+1)
+            if len(data)>PHOTO_LIMIT or not data.endswith(b'\xff\xd9'):return
+            dims=jpeg_size(data)
+            if not dims:return
+            with budget_lock:
+                if total+len(data)>ALBUM_BUDGET:return
+                tmp=folder/(name+'.part')
+                tmp.write_bytes(data)
+                tmp.replace(folder/name)
+                total+=len(data)
+                kept[name]=(*dims,len(data))
+        except HTTPError as exc:
+            if exc.code in (401,403,429):
+                with request_lock:blocked_hosts.add(host)
         except OSError:pass
-    with ThreadPoolExecutor(3) as pool:list(pool.map(grab,todo[:(60 if deep else 15)]))
-    d['albums']=[name for name in sorted(keep) if (folder/name).exists()]
+    todo=[name for name in wanted if name not in present]
+    with ThreadPoolExecutor(3) as pool:list(pool.map(grab,todo[:(24 if deep else 12)]))
+    d['albums']=sorted(kept)
+    d['photoCache']={}
+    for name,(key,url) in wanted.items():
+        if name in kept:
+            w,h,_=kept[name]
+            d['photoCache'].setdefault(key,[]).append({'file':name,'url':url,'width':w,'height':h})
     for path in folder.glob('*.jpg'):
-        if re.fullmatch('[pgv][0-9]+-[0-9].jpg',path.name) and path.name not in keep and path.stat().st_mtime<time.time()-86400:
+        if re.fullmatch(r'[mpgv]\d+-\d(?:-[a-f0-9]{16})?\.jpg',path.name) and path.name not in kept and path.stat().st_mtime<time.time()-86400:
             try:path.unlink()
             except OSError:pass
 
@@ -228,9 +296,9 @@ def collect(d):
                         r['verified']=prev['verified']
                         # Photo numbers in the annotation refer to the checked
                         # album, not to the current source's ordering.
-                        if prev.get('photos'):r['photos']=prev['photos']
+                        if prev.get('photos'):restore_album(r,prev)
                     if r['src']=='Перчик' and len(prev['note'])>len(r['note']):r['note']=prev['note']
-                    if not r.get('photos') and prev.get('photos'):r['photos']=prev['photos']
+                    if not r.get('photos') and prev.get('photos'):restore_album(r,prev)
                     if len(r.get('body',''))<len(prev.get('body','')):r['body']=prev['body']
                 old[r['id']]=r
     def due(k,s):return initial or now-status.get(k,0)>=(300 if deep else s) or k in d.get('errors',[])

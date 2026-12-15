@@ -28,8 +28,14 @@ for section in guide.split('\n\n')[2:]:
     title,*lines=section.splitlines()
     parts.append('<h3>'+html.escape(title)+'</h3>'+''.join('<p>'+html.escape(line)+'</p>' for line in lines))
 s=s.replace('<dialog id="modal">','<template id="guide">'+''.join(parts)+'</template><dialog id="modal">')
-s=s.replace('/*STYLE*/',(root/'style.css').read_text('utf8')+'\n'+(base/'theme.css').read_text('utf8'))
-s=s.replace('/*SCRIPT*/',(base/'core.js').read_text('utf8')+'\n'+(base/'shell.js').read_text('utf8'))
+s=s.replace('<button onclick="about()"><b>OxyGen1um</b><small>Ур. 40 · Мои снасти</small></button>',
+ '<button onclick="nav(6)" aria-label="Открыть профиль"><b id="guide-nick">Мой профиль</b><small id="guide-level">Локальный мини-гайд</small></button>')
+s=s.replace('/*STYLE*/','\n'.join(path.read_text('utf8') for path in [root/'style.css',base/'theme.css',base/'mini-guide.css']))
+catalog_file=base/'guide-catalog.json'
+catalog=json.loads(catalog_file.read_text('utf8')) if catalog_file.is_file() else {}
+catalog_js=json.dumps(catalog,ensure_ascii=False,separators=(',',':')).replace('<',r'\u003c')
+s=s.replace('/*SCRIPT*/','const guideCatalogData='+catalog_js+';\n'+'\n'.join((base/name).read_text('utf8') for name in
+    ('core.js','mini-guide-model.js','guide-reference.js','mini-guide.js','recent-points.js','shell.js')))
 s=s.replace('/*DATA*/',(base/'snapshot.json').read_text('utf8').replace('<',r'\u003c'))
 (app/'index.html').write_text(s,'utf8')
 im=Image.new('RGBA',(256,256))
