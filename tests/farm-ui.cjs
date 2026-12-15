@@ -12,6 +12,7 @@ const get = id => nodes[id] ??= {innerHTML:'',textContent:'',showModal(){},close
 get('data').textContent = JSON.stringify(seed)
 const settings = new Map([
   ['oxy.cost','{"Медное":15}'],
+  ['oxy.farm','{"stamp":123,"items":[["Медное",765432,"Старый импорт"]]}'],
   ['oxy.goals','["Жерех"]'],
   ['oxy.snapshots','[{"stamp":123,"items":[["Медное",700,"Свой улов"]]}]']
 ])
@@ -32,7 +33,8 @@ run(asset('core.js')+'\n'+asset('shell.js'))
 receive('seed')
 assert.deepEqual(messages,['load','done','auto'])
 assert.match(screen(), /class="box board"/)
-assert.match(screen(), /id="farm-posts" aria-pressed="true"/)
+assert.match(screen(), /Отчёты игроков/)
+assert.doesNotMatch(screen(), /RF4DB|Вставить рейтинг|765432|Старый импорт/i)
 for (let i=0;i<6;i++) {
   run('nav('+i+')')
   assert.ok(screen().length>100)
@@ -110,14 +112,9 @@ assert.equal(img.src,'https://cdn1.telesco.pe/p.jpg')
 assert.equal(img.dataset.fallback,undefined)
 run('farmPhotoError(img)')
 assert.equal(img.hidden,true)
-run('farmMode="manual";chooseFarm(0)')
-assert.match(screen(), /RF4DB вручную/)
-assert.match(screen(), /685/)
-assert.doesNotMatch(screen(), /Первая публикация|Чужая насадка|p10-1\.jpg/)
-run('breakdown("Медное")')
-assert.match(details(), /Свой улов/)
-assert.doesNotMatch(details(), /Первая публикация|Чужая насадка|p10-1\.jpg/)
-run('farmMode="posts";render()')
+assert.doesNotMatch(screen(), /RF4DB|Свой улов|Вставить рейтинг|765432/i)
+assert.equal(run('typeof importFarm'), 'undefined')
+assert.equal(run('typeof manualFarm'), 'undefined')
 receive('error')
 assert.match(get('alerts').innerHTML,/Обновить отчёты не удалось/)
 assert.match(screen(), /data-id="p10"/)
@@ -135,4 +132,16 @@ assert.equal(get('alerts').innerHTML,'')
 assert.equal(settings.get('oxy.goals'),'["Жерех"]')
 assert.equal(settings.get('oxy.cost'),'{"Медное":15}')
 assert.deepEqual(messages,['load','done','auto'])
-console.log('Farm UI: OK · ranking, provenance, labels, gallery, RF4DB, refresh, 6 tabs')
+const root=path.join(__dirname,'..')
+for(const filename of ['app.js','desktop/core.js','desktop/shell.js','desktop/collector.py','desktop/Oxygen.cs','desktop/snapshot.json','reports.json','desktop/sources.txt','desktop/guide.txt']){
+  assert.doesNotMatch(fs.readFileSync(path.join(root,filename),'utf8'), /rf4db|2dba687e-86a3-4740-b63b-722315f6f4e2/i,filename)
+}
+const webNodes=Object.create(null)
+const getWeb=id=>webNodes[id]??={innerHTML:'',textContent:'',showModal(){},close(){}}
+getWeb('data').textContent=fs.readFileSync(path.join(root,'reports.json'),'utf8')
+const webCtx=vm.createContext({document:{getElementById:getWeb},window:{scrollTo(){}},setInterval(){},
+  localStorage:{getItem:k=>settings.get(k),setItem(){}}})
+vm.runInContext(fs.readFileSync(path.join(root,'app.js'),'utf8'),webCtx)
+assert.match(getWeb('screen').innerHTML,/Фарм по отчётам/)
+assert.doesNotMatch(getWeb('screen').innerHTML,/RF4DB|765432|Старый импорт|Вставить рейтинг/i)
+console.log('Farm UI: OK · ranking, provenance, gallery, refresh, 6 tabs, no legacy farm data in desktop or web')

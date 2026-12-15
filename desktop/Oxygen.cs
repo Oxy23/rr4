@@ -79,7 +79,7 @@ class Oxygen : Form {
                 e.Handled=true;
                 Uri u;
                 if(!test && e.IsUserInitiated && Uri.TryCreate(e.Uri,UriKind.Absolute,out u) && u.Scheme=="https" &&
-                    new[]{"rf4map.ru","t.me","vk.com","rf4db.com","rf4game.ru","rr4farmtrof.com"}.Contains(u.Host)){
+                    new[]{"rf4map.ru","t.me","vk.com","rf4game.ru","rr4farmtrof.com"}.Contains(u.Host)){
                     try{Process.Start(new ProcessStartInfo(u.AbsoluteUri){UseShellExecute=true});}catch(Exception ex){Log(ex.Message);}
                 }
             };

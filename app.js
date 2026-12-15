@@ -13,7 +13,7 @@ const pick=(vs,val,act)=>'<select onchange="'+e(act)+'">'+vs.map(([v,t])=>'<opti
 function show(s){$('inside').innerHTML=s;$('modal').showModal();$('modal').scrollTop=0}
 function read(k,d){try{return JSON.parse(localStorage.getItem('oxy.'+k))??d}catch{return d}}
 function save(k,d){try{localStorage.setItem('oxy.'+k,JSON.stringify(d))}catch{alert('Браузер запрещает хранение. Изменения действуют до закрытия страницы.')}}
-const sea='Норвежское море',db='https://rf4db.com/ru/leaderboard/earnings',map='https://rf4map.ru/',ft='https://rr4farmtrof.com/pages/knowledge-base/fish-weight.php'
+const sea='Норвежское море',map='https://rf4map.ru/',ft='https://rr4farmtrof.com/pages/knowledge-base/fish-weight.php'
 const unique=a=>[...new Set(a)],group=(a,fn)=>{const m=new Map;for(const x of a){let k=fn(x);if(k){if(!m.has(k))m.set(k,[]);m.get(k).push(x)}}return [...m].sort((a,b)=>b[1].length-a[1].length)}
 const profiles={'Медное':'Донная 100% · 3 × Fortuna Carp 360XH, 2 × Venga 10000. Для сравнения закорма есть Fortuna Spod.','Янтарное':'Донная 100% · Fortuna Carp 360XH, Venga 10000, прикормка 100%.','Ахтуба':'Спиннинг 94,7% · 2 × Super Duty S88XH (25–100 г), Ultima S-M87H (7–30 г), 2 × Venga 10000.',[sea]:'Море 90,7% · Poseidon Sensi 88-50190 (50–190 г), Poseidon 80-050 (200–1400 г). Катушки в запасе — Overlord 88 и Тайга 40 2С.','Ладожское озеро':'Для поплавка есть Rebellion Match, навык 64,2%. Для спиннинга — Ultima S-M87H, навык 94,7%.'}
 const gear=l=>profiles[l]||'Донная 100% · 3 × Model Two FD420H. Спиннинг 94,7% · Ultima S-M87H и 2 × Super Duty S88XH.'
@@ -26,15 +26,8 @@ for(const x of D.rows){
 const tabs=['Фарм','Сводка','Динамика','Синяк','Море','Турнир'],titles=['Где фармить','Аналитика клёва','Изменения клёва','Редкие трофеи','Норвежское море','Турнирный помощник']
 const icons=['M3 19V9h4v10zM10 19V5h4v14zM17 19V2h4v17z','M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z','M2 14h4l4-10 4 16 4-10 2 4h3','M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z','M3 16l9-13 9 13-9-3zM2 20q3-2 5 0t5 0 5 0 5 0','M6 3h12v5a6 6 0 0 1-12 0zM6 5H2q0 7 5 7M18 5h4q0 7-5 7M12 14v6m-5 1h10']
 let tab=0,lake='',q='',hours=24,mode='lake',farmOnly=false,view='reports',rareOnly=false
-const dbDefault={stamp:Date.parse('2026-12-15T23:44:00+03:00')/1000,builtin:true,items:[
- [sea,1000,'Зубатка полосатая, катран · Hunter 1000-5, полоска филе сайды. Трофеи дали 52,8% оценки.'],
- ['Медное',790,'Карасекарп, чешуйчатый карп · классический Pop-up, смесь специй 12, клипса 5 м, глубина 1–1,5 м.'],
- ['Медное',700,'23 рыбы · 16,7% стоимости от обычных трофеев.'],
- [sea,690,'Бельдюга европейская, сайра атлантическая · район 365:454, 62 рыбы.'],
- [sea,630,'Менёк, сайда, мидия · район 304:218, 54 рыбы.'],
- ['Ладожское озеро',530,'Ряпушка, сиг-лудога · 61:63, клипса 7 м, личинка подёнки.']
-]}
-let farm=read('farm',dbDefault),cost=read('cost',{}),goals=read('goals',[]),done=read('done',[])
+let goals=read('goals',[]),done=read('done',[])
+
 function nav(i){tab=i;lake=q='';farmOnly=false;view='reports';redraw();window.scrollTo(0,0)}
 const search=()=>'<input type="search" placeholder="Рыба, наживка, координаты…" value="'+e(q)+'" oninput="q=this.value;render()">'
 const waters=()=>pick([['','Все водоёмы'],...lakes.map(x=>[x,x])],lake,'lake=this.value;render()')
@@ -105,9 +98,6 @@ function trends(){
 }
 function detail(k){let a=recent(rows,hours*2).filter(match).filter(r=>(mode==='point'?r.lake+' '+r.xy:r[mode])===k);show('<h2>'+e(k)+'</h2>'+list(a,500))}
 
-function scene(){
-return '<svg viewBox="0 0 640 260" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="sky" x2="0%" y2="100%"><stop stop-color="#215772"/><stop offset=".62" stop-color="#7bc7bd"/><stop offset="1" stop-color="#204455"/></linearGradient></defs><path fill="url(#sky)" d="M0 0H640V260H0Z"/><circle fill="#ffe5ae" cx="438" cy="84" r="44"/><path fill="#43878e" d="M0 132L160 65 212 98 286 51 310 77 342 62 440 137 566 48 650 98V170H0"/><path fill="#225669" d="M0 162L212 88 346 152 366 142 395 150 495 109 589 65 646 92V173H0"/><path fill="#123d50" d="M0 143L210 121 328 165 496 156 644 107V174H0"/>'+Array.from({length:54},(_,i)=>'<path d="M'+(i*67%656)+' '+(176+i*13%82)+'h'+(20+i*41%84)+'" stroke="#90d5d4" opacity=".32"/>').join('')+'<g fill="#0b2a3c"><path d="M364 194h150l-20 15H380zM396 194l7-21h52l14 21zM410 169h45l-4-6h-37zM421 162v-24h3v24z"/><path fill="#79bdbe" d="M409 177h17v11h-19zm22 0h19l10 11h-29z"/><path stroke="#08283a" stroke-width="2" d="M382 195l-46-34m54 34-32-37m65 8l-24 18"/></g><path fill="none" stroke="#163d50" stroke-width="2" d="M330 34q10-2 16 6 6-10 15-10M371 52q8-2 12 4 5-7 12-7"/></svg>'}
-function median(a){a=[...a].sort((a,b)=>a-b);return (a[Math.floor((a.length-1)/2)]+a[Math.floor(a.length/2)])/2}
 function hotSpots(points){
  const g=group(points,r=>r.xy?r.lake+' · '+r.xy:'').filter(([,a])=>a.length>1)
  if(!g.length)return ''
@@ -115,41 +105,16 @@ function hotSpots(points){
 }
 function spotInfo(s){show('<h2>'+e(s)+'</h2>'+list(recent(rows,72).filter(r=>r.farm&&r.lake+' · '+r.xy===s)))}
 function farms(){
- let by=group(farm.items,r=>r[0]).map(([l,rs])=>{let v=rs.map(r=>r[1]),m=median(v);return {l,m,v,net:m-(cost[l]||0)}}).sort((a,b)=>b.net-a.net)
- let top=by.find(x=>x.v.length>=3)||by[0],max=Math.max(...by.map(x=>x.m))
- let points=recent(rows,72).filter(r=>r.farm)
- let hits=recent(rows,72).filter(r=>goals.some(f=>norm(f)===norm(r.fish)&&!done.includes(f))&&r.t>read('seen',0))
- return (hits.length?'<div class="note">'+btn('Свежие отчёты по целям · '+hits.length,'showHits()','link')+'</div>':'')+'<div class="hero">'+scene()+'<div class="info"><div class="eyebrow">'+(top.v.length>=3?'Выбор среди водоёмов с 3+ отчётами':'Предварительный выбор · мало данных')+'</div><h2>'+e(top.l)+'</h2><div class="line"><div><b class="big">≈ '+num(top.net)+'</b><small>серебра / ч '+(cost[top.l]?'после расходов':'до расходов')+'</small></div><div><b class="num">'+top.v.length+'</b><small>часовых отчётов</small></div></div><p>'+e(gear(top.l))+'</p>'+btn('Разобрать уловы →',call('breakdown',top.l),'primary')+'</div></div>'+
- (now()-farm.stamp>86400?'<div class="note">Рейтингу больше суток. Обнови его через «Вставить рейтинг».</div>':'')+
- box('Серебро в час','<div class="line"><small>RF4DB · снимок '+fmt(farm.stamp)+' МСК · '+farm.items.length+' ч наблюдений</small><div>'+btn('Вставить рейтинг','importFarm()')+' '+btn('Расходы','costs()')+'</div></div>'+
- table(['Водоём','Часов','Медиана','Лучший час','Расход / ч','Остаток / ч'],by.map(x=>[btn(x.l,call('breakdown',x.l),'link'),x.v.length+(x.v.length<3?' <small class="gold">мало</small>':''),num(x.m)+bar(100*x.m/max),num(Math.max(...x.v)),cost[x.l]?num(cost[x.l]):'не задан', '<b class="up">'+(cost[x.l]?num(x.net):'—')+'</b>']))+
- '<p>По умолчанию расходы равны нулю. Выбор сверху учитывает медиану за вычетом твоих расходов. Если есть выборки от трёх часов, сравниваются только они. Таблица включает все варианты.</p><small>'+link(db,'Личный заработок RF4DB')+' · приблизительная стоимость по рынку с отклонением до 5% и округлением. Это выборка рейтинга, доход не гарантирован.</small>')+
- hotSpots(points)+box('Свежие точки фарма · 72 ч','<p>Из ленты сообщества. Авторы упоминают фарм, сумма часто видна только на скриншоте по ссылке. Эти публикации не входят в расчёт выше.</p>'+list(points,8)+btn('Все отчёты о фарме','nav(1);hours=72;view="farm";redraw()'))
+ const points=recent(rows,72).filter(r=>r.farm)
+ const hits=recent(rows,72).filter(r=>goals.some(f=>norm(f)===norm(r.fish)&&!done.includes(f))&&r.t>read('seen',0))
+ return (hits.length?'<div class="note">'+btn('Свежие отчёты по целям · '+hits.length,'showHits()','link')+'</div>':'')+
+ hotSpots(points)+box('Фарм по отчётам · 72 ч','<p>Показаны публикации игроков до '+fmt(D.asof)+' МСК. Больше постов не означает больше серебра. Насадка и клипса относятся к отдельному отчёту.</p>'+
+ list(points,20)+btn('Все отчёты о фарме','nav(1);hours=72;view="farm";redraw()'))
 }
 function showHits(){
  let hits=recent(rows,72).filter(r=>goals.some(f=>norm(f)===norm(r.fish)&&!done.includes(f))&&r.t>read('seen',0))
  show('<h2>Публикации по целям</h2>'+list(hits));save('seen',D.asof);render()
 }
-function breakdown(l){
- let text=farm.items.map(([n,v,note],i)=>n===l?'<div class="item"><b class="gold">≈ '+num(v)+' / ч</b>　'+(farm.builtin?link(db+'/'+(i+1)+'?period=24h&snapshot=2dba687e-86a3-4740-b63b-722315f6f4e2','Состав улова'):'')+'<p>'+e(note)+'</p></div>':'').join('')
- show('<h2>'+e(l)+'</h2><p>'+gear(l)+'</p>'+text+'<h3>Отдельные отчёты сообщества за 72 ч</h3>'+list(recent(rows,72).filter(r=>r.lake===l),4)+btn('Все точки водоёма','modal.close();'+call('explore',l)))
-}
-function costs(){
- show('<h2>Расходы в серебре за час</h2><p>Учти наживку, износ, аренду и долю стоимости поездки. Пустое поле считается нулём.</p>'+group(farm.items,r=>r[0]).map(([l],i)=>'<div class="item line">'+e(l)+'<input type="number" min="0" max="100000" id="c'+i+'" value="'+(cost[l]||'')+'"></div>').join('')+btn('Применить','applyCost()','primary'))
-}
-function applyCost(){group(farm.items,r=>r[0]).forEach(([l],i)=>cost[l]=Math.max(0,Math.min(100000,+$('c'+i).value||0)));save('cost',cost);modal.close();render()}
-function importFarm(){
- show('<h2>Обновить серебро в час</h2><p>Открой '+link(db,'Личный заработок')+' на 24 ч. Выдели таблицу от первой строки до последней и вставь сюда. Можно ввести строки вручную, например «Медное 790». Одна строка соответствует одному часу. Текст остаётся в браузере.</p><textarea id="paste" oninput="preview()"></textarea><div id="preview"></div>'+btn('Сохранить новый снимок','acceptFarm()','primary')+' '+btn('Вернуть исходный','farm=dbDefault;save("farm",farm);modal.close();render()'))
-}
-function parsed(s){
- let arr=[],flat=s.replace(/\s+/g,' ')
- let re=new RegExp('('+[...lakes,'Ладожское оз.','Ладожское','Тунгуска'].map(x=>x.replace('.','\\.')).join('|')+')\\s*Около\\s*([0-9 ]+)\\s*серебра','gi')
- for(let m of flat.matchAll(re))arr.push([m[1],Number(m[2].replaceAll(' ',''))])
- if(!arr.length)for(let l of s.split('\n')){let m=l.trim().match(/^(.+?)[;\s]+(\d{1,5})$/);if(m)arr.push([m[1],+m[2]])}
- return arr.map(([l,v])=>[lakes.find(x=>norm(x)===norm(l)||norm(l)==='тунгуска'&&x==='Нижняя Тунгуска'||norm(l).startsWith('ладожское')&&x==='Ладожское озеро'),v,'Импортированный час']).filter(([l,v])=>l&&v>0&&v<=100000).slice(0,50)
-}
-function preview(){let a=parsed($('paste').value);$('preview').innerHTML='<p>Распознано часов — '+a.length+'</p>'+group(a,r=>r[0]).map(([l,r])=>'<p>'+e(l)+' · '+r.map(x=>x[1]).join(', ')+'</p>').join('')}
-function acceptFarm(){let items=parsed($('paste').value);if(!items.length){preview();return}farm={items,stamp:now()};save('farm',farm);modal.close();render()}
 function rareSignal(l){
  let a=rows.filter(x=>x.rare&&x.t>D.asof-72*3600&&(!l||x.lake===l)&&norm(x.fish).includes(norm(q))&&!done.includes(x.fish)&&(!rareOnly||goals.includes(x.fish)))
  if(!a.length)return ''

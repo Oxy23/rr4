@@ -7,3 +7,11 @@ __pycache__/
 .env.*
 *.log
 
+/Oxygen.html
+/Oxygen-Desktop-Windows-x64.zip
+/Oxygen-Farm-Preview-Windows-x64.zip
+/Oxygen Desktop/Oxygen.exe
+/Oxygen Desktop/Update/
+/Oxygen Desktop/app/
+/Oxygen Desktop/Справка.txt
+/Oxygen Desktop/Источники.txt

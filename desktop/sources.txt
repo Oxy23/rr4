@@ -3,7 +3,6 @@
 Сведения о рыбе и море — https://rf4map.ru/fishes и https://rf4map.ru/location/17
 Публикации игроков — https://t.me/s/rr4pepper, https://t.me/s/rf4map, https://t.me/s/RussianFishRR4
 Весовые категории — https://rr4farmtrof.com/pages/knowledge-base/fish-weight.php
-Заработок — https://rf4db.com/ru/leaderboard/earnings
 Официальные рекорды — https://rf4game.ru/records/ (ручной импорт в «Сводке»)
 
 Локальное хранилище находится в %LOCALAPPDATA%\Oxygen Desktop. Пометки старой версии из браузера автоматически не переносятся. Кэш публикаций хранится до 32 дней, при недоступности источника — до следующего успешного обновления.
