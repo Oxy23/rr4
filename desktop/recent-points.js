@@ -405,7 +405,7 @@ function pointProbableRepeat(a,b){
 }
 function pointSample(r){
  const m=measurement(r)
- if(!m||m.flags.length||!pointMethod(r))return null
+ if(!m||m.flags.length)return null
  // Some legacy snapshots omit flags even though the caption calls the sum an estimate.
  const wording=(typeof r.note==='string'?r.note:'')+' '+(typeof r.earn.basis==='string'?r.earn.basis:'')
  if(/(?:около|примерно|приблизительно|ориентировочно)\s+\d[\d\s,.]*(?:в\s+час|сереб|сер[ыа]?\b)|(?:с|вместе\s+с)\s+кафе|(?:от|не менее)\s+\d[\d\s,.]*\s*(?:сереб|в\s+час)|[≈~≥]\s*\d/i.test(wording))return null
@@ -450,18 +450,24 @@ function pointEvidence(r){
   g.exactIds.forEach(id=>exactIds.add(id))
  }
  const byMethod=new Map()
+ let individualBest=null
  for(const g of pointEvidenceGroups(all)){
-  if(new Set(g.rows.map(pointMethod).filter(Boolean)).size>1)continue
   const samples=g.rows.map(x=>({r:x,a:pointSample(x)})).filter(x=>x.a)
    .sort((a,b)=>Number(!!b.r.verified)-Number(!!a.r.verified)||b.r.t-a.r.t)
   if(!samples.length)continue
   // Conflicting rates in copies of the same or probably the same catch are not a clean sample.
   if(samples.some(x=>Math.abs(x.a.rate-samples[0].a.rate)>.01))continue
-  const first=samples[0],method=pointMethod(first.r)
+  const candidates=g.rows.map(pointMethod).filter(Boolean),classified=new Set(candidates)
+  const first=samples[0]
+  individualBest=individualBest===null?first.a.rate:Math.max(individualBest,first.a.rate)
+  if(classified.size!==1)continue
+  const method=candidates[0]
+  const explicit=samples.find(x=>pointMethod(x.r)===method)
+  if(!explicit)continue
   if(!byMethod.has(method))byMethod.set(method,[])
-  byMethod.get(method).push(first.a.rate)
+  byMethod.get(method).push(explicit.a.rate)
  }
- const result={fresh:{n:fg.length,authors:authors.size,without,possible:possibleIds.size,repeated:exactIds.size},possibleIds,exactIds,
+ const result={fresh:{n:fg.length,authors:authors.size,without,possible:possibleIds.size,repeated:exactIds.size},possibleIds,exactIds,individualBest,
   methods:[...byMethod].map(([method,rates])=>({method,...pointRange(rates)})).sort((a,b)=>b.n-a.n||a.method.localeCompare(b.method))}
  evidenceCache.byPoint.set(key,result)
  return result
@@ -493,5 +499,6 @@ function pointEarningsPanel(r,addFresh=false){
   '. Один @ник считается один раз. Разные публикации не всегда означают разных рыбаков.</small>':'')+
   '<h3>Типичный заработок по точке</h3><p class="dim">За '+pointFarmDays+' дней до даты снимка. Сравнение только внутри одного способа ловли.</p>'+
   (rowBody||'<p class="dim">Мало данных: нет сопоставимых отчётов'+(method?' для способа «'+e(pointMethodLabels[method])+'»':'')+'.</p>')+
+  (!rowBody&&data.individualBest!==null?'<p><strong>Лучший отдельный отчёт: '+pointMoney(data.individualBest)+' серебра/ч.</strong> Это не типичный результат.</p>':'')+
   '<small>От 3 отчётов: медиана и средние 50% ставок. Сессии от часа, без оценок, кафе и повторов. Суммы до личных расходов.</small></section>'
 }
