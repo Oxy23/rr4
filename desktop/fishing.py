@@ -55,7 +55,7 @@ def posts(s,channel):
         if not xy and not spot:continue
         yield dict(id=rid,url='https://t.me/'+channel+'/'+mid,src=src,lake=core.lake(tag.lower()),xy=':'.join(xy.groups()) if xy else '',
            spot=spot[:160],clip=clip if re.fullmatch(r'\d{1,3}(?:[-–]\d{1,3})?',clip) else '',fish=fish[:125],t=core.stamp(dt[1]),
-           bait=bait[:110],rig=rig[:125],note=note[:700],photos=album(raw),farm=True,rare='редкий трофей' in body.lower())
+           bait=bait[:110],rig=rig[:125],note=note[:700],body=body[:8000],photos=album(raw),farm=True,rare='редкий трофей' in body.lower())
 
 # Only an amount paired with the duration in the same statement is ranked.
 coin=r'(?:серебра|серебро|сер[ыа]?|монет\w*)'

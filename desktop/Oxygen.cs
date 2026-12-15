@@ -75,14 +75,9 @@ class Oxygen : Form {
             view.SetVirtualHostNameToFolderMapping("albums.oxygen.example",photos,CoreWebView2HostResourceAccessKind.DenyCors);
             view.NavigationStarting+=(s,e)=>{if(e.Uri!=Home)e.Cancel=true;};
             view.PermissionRequested+=(s,e)=>{e.State=CoreWebView2PermissionState.Deny;};
-            view.NewWindowRequested+=(s,e)=>{
-                e.Handled=true;
-                Uri u;
-                if(!test && e.IsUserInitiated && Uri.TryCreate(e.Uri,UriKind.Absolute,out u) && u.Scheme=="https" &&
-                    new[]{"rf4map.ru","t.me","vk.com","rf4game.ru","rr4farmtrof.com"}.Contains(u.Host)){
-                    try{Process.Start(new ProcessStartInfo(u.AbsoluteUri){UseShellExecute=true});}catch(Exception ex){Log(ex.Message);}
-                }
-            };
+            // The dashboard renders its saved data, not a third-party site.
+            // Prevent the WebView from launching another window or browser.
+            view.NewWindowRequested+=(s,e)=>{e.Handled=true;};
             view.WebMessageReceived+=async(s,e)=>{
                 if(e.Source!=Home)return;
                 string msg=e.TryGetWebMessageAsString();
@@ -113,9 +108,9 @@ class Oxygen : Form {
                 throw new Exception("Black Gold farm screen missing");
             using(var f=File.Create(Path.Combine(folder,"Oxygen-Black-Gold.png")))
                 await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,f);
-            if(await web.ExecuteScriptAsync("(() => {const row=document.querySelector('.farm-row[data-id=p119801]'); if(!row)return false; row.click(); const detail=document.querySelector('#modal .farm-report'); const ok=!!detail&&detail.innerText.includes('56:50')&&detail.innerText.includes('Zenith Etalon Mugga'); document.querySelector('#modal').close(); return ok;})()")!="true")
+            if(await web.ExecuteScriptAsync("(() => {const row=document.querySelector('.farm-row[data-id=p119801]'); if(!row)return false; row.click(); const detail=document.querySelector('#modal .farm-report'); const ok=!!detail&&detail.innerText.includes('56:50')&&detail.innerText.includes('Zenith Etalon Mugga')&&!detail.querySelector('a[href]'); document.querySelector('#modal').close(); return ok;})()")!="true")
                 throw new Exception("The farm row did not open its original report");
-            if(await web.ExecuteScriptAsync("Array.from({length:6},(_,i)=>{nav(i);return document.querySelector('#screen').innerText.trim().length>0}).every(Boolean)")!="true")
+            if(await web.ExecuteScriptAsync("Array.from({length:6},(_,i)=>{nav(i);return document.querySelector('#screen').innerText.trim().length>0&&!document.querySelector('#screen a[href]')}).every(Boolean)")!="true")
                 throw new Exception("One or more screens did not render");
         }catch(Exception ex){Log(ex.ToString());Environment.ExitCode=2;}
         Close();

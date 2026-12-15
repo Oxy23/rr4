@@ -18,14 +18,7 @@ function refreshWarning(){
 }
 
 function reportLinks(r){
- // A map cluster is not a permalink to a particular author's catch.
- const result=[]
- if(/^https:\/\/vk\.com\/wall-?\d+_\d+$/.test(r.origin))result.push(link(r.origin,'Публикация ВК'))
- const telegram=/^https:\/\/t\.me\/(rr4pepper|rf4map|RussianFishRR4)\/(\d+)$/.exec(r.url)
- if(telegram&&({rr4pepper:'p',rf4map:'g',RussianFishRR4:'v'})[telegram[1]]+telegram[2]===r.id)
-   result.push(link(r.url,r.src||'Публикация'))
- if(/^https:\/\/rf4map\.ru\/points\/\d+$/.test(r.url))result.push(link(r.url,'Группа точек RF4MAP'))
- return result.join(' · ')||e(r.src||'Нет ссылки на источник')
+ return '<span class="source-label">'+e(r.src||'Источник не указан')+'</span>'
 }
 
 function photoURL(raw){
@@ -36,53 +29,173 @@ function photoURL(raw){
 function reportPhotos(r){
  if(!Array.isArray(r.photos))return []
  return r.photos.slice(0,10).map((raw,i)=>{
-   const remote=photoURL(raw), name=r.id+'-'+i+'.jpg'
+   const remote=photoURL(raw), original=photoURL(r.photoOriginals?.[i]), name=r.id+'-'+i+'.jpg'
    const cached=bridge&&/^[pgv]\d+-\d\.jpg$/.test(name)&&Array.isArray(D.albums)&&D.albums.includes(name)
-   const src=cached?'https://albums.oxygen.example/'+name:remote
-   return {i,src,remote,label:r.labels?.[i]||'Фото '+(i+1)}
+   const local=cached?'https://albums.oxygen.example/'+name:''
+   const candidates=unique([original,local,remote].filter(Boolean))
+   const preview=unique([local,remote,original].filter(Boolean))
+   return {i,src:candidates[0],fallbacks:candidates.slice(1),preview,label:r.labels?.[i]||'Фото '+(i+1)}
  }).filter(p=>p.src)
 }
 
-function farmImage(p){
- const fallback=p.src!==p.remote&&p.remote?' data-fallback="'+e(p.remote)+'"':''
- return '<img src="'+e(p.src)+'"'+fallback+' referrerpolicy="no-referrer" alt="'+e(p.label)+'" onerror="farmPhotoError(this)">'
+function farmImage(p,thumb=false){
+ const [src,...fallbacks]=thumb?p.preview:[p.src,...p.fallbacks]
+ const fallback=fallbacks.length?' data-fallback="'+e(fallbacks[0])+'"':''
+ const rest=fallbacks.length>1?' data-next-fallback="'+e(fallbacks[1])+'"':''
+ return '<img src="'+e(src)+'"'+fallback+rest+(thumb?' loading="lazy"':'')+' decoding="async" referrerpolicy="no-referrer" alt="'+e(p.label)+'" onload="farmPhotoSize(this)" onerror="farmPhotoError(this)">'
+}
+
+function photoCacheURL(raw){
+ return bridge&&typeof raw==='string'&&/^https:\/\/albums\.oxygen\.example\/[pgv]\d+-\d\.jpg$/.test(raw)?raw:''
 }
 
 function farmPhotoError(img){
- const remote=photoURL(img.dataset.fallback)
+ const fallback=photoURL(img.dataset.fallback)||photoCacheURL(img.dataset.fallback)
+ const next=img.dataset.nextFallback
  delete img.dataset.fallback
- if(remote){img.src=remote;return}
+ delete img.dataset.nextFallback
+ if(next)img.dataset.fallback=next
+ if(fallback){img.src=fallback;return}
  img.hidden=true
- img.parentElement.classList.add('expired')
- if(img.parentElement.classList.contains?.('album-photo')){
-   img.parentElement.setAttribute('aria-pressed','false')
-   img.parentElement.disabled=true
+ const frame=img.parentElement
+ frame.classList.add('expired')
+ if(frame.classList.contains?.('album-photo')){
+   frame.disabled=true
+   frame.closest('.album').querySelector('.photo-resolution').textContent='Снимок недоступен.'
  }
+}
+
+function farmPhotoSize(img){
+ if(!img.naturalWidth||!img.naturalHeight)return
+ const frame=img.parentElement
+ if(!frame.classList.contains('album-photo'))return
+ const gallery=frame.closest('.album')
+ const output=gallery.querySelector('.photo-resolution')
+ // Show the actual decoded size, not the advertised size or displayed size.
+ const small=Math.max(img.naturalWidth,img.naturalHeight)<1000
+ img.style.setProperty('--photo-native-width',img.naturalWidth/Math.max(1,window.devicePixelRatio||1)+'px')
+ output.textContent=img.naturalWidth+' × '+img.naturalHeight+' пикс.'+(small?' · Снимка большего размера нет':'')
+ frame.disabled=false
+ frame.classList.remove('expired')
 }
 
 function selectPhoto(button){
  const gallery=button.closest('.album')
- const focus=gallery.querySelector('.album-photo')
- const clicked=button.querySelector('img')
- gallery.querySelectorAll('.album-thumb').forEach(el=>el.setAttribute('aria-pressed',el===button))
- focus.classList.toggle('expired',clicked.hidden)
- focus.disabled=clicked.hidden
- focus.setAttribute('aria-pressed','false')
- focus.querySelector('img').replaceWith(clicked.cloneNode())
- gallery.querySelector('.photo-caption').textContent=button.getAttribute('aria-label')
+ const frame=gallery.querySelector('.album-photo')
+  gallery.querySelectorAll('.album-thumb').forEach(el=>el.setAttribute('aria-pressed',el===button))
+ frame.classList.remove('expired')
+ frame.disabled=true
+ gallery.querySelector('.photo-resolution').textContent='Загрузка снимка…'
+ const caption=button.getAttribute('aria-label')
+ gallery.querySelector('.photo-caption').textContent=caption
+ // A thumbnail may be expired or a separate smaller asset. Never clone it
+ // into the main view; decode this item's permitted larger source instead.
+ const [raw,...alternatives]=JSON.parse(button.dataset.sources)
+ const img=document.createElement('img')
+ img.alt=caption
+ img.referrerPolicy='no-referrer'
+ img.decoding='async'
+ img.onload=()=>farmPhotoSize(img)
+ img.onerror=()=>farmPhotoError(img)
+ frame.querySelector('img').replaceWith(img)
+ const safe=unique([raw,...alternatives].map(s=>photoURL(s)||photoCacheURL(s)).filter(Boolean))
+ if(!safe.length){farmPhotoError(img);return}
+ if(safe[1])img.dataset.fallback=safe[1]
+ if(safe[2])img.dataset.nextFallback=safe[2]
+ img.src=safe[0]
+ if(img.complete&&img.naturalWidth)farmPhotoSize(img)
 }
+function photoFit(valid,viewport,ratio=window.devicePixelRatio||1){
+ const max=valid/Math.max(1,ratio)
+ return Math.min(max,viewport)
+}
+
+function renderPhotoZoom(viewer){
+ const img=viewer.querySelector('.photo-full-image')
+ const pan=viewer.querySelector('.photo-pan')
+ if(!img.naturalWidth||!img.naturalHeight)return
+ const fit=Math.min(photoFit(img.naturalWidth,pan.clientWidth),photoFit(img.naturalHeight,pan.clientHeight)*img.naturalWidth/img.naturalHeight)
+ const actual=img.naturalWidth/Math.max(1,window.devicePixelRatio||1)
+ const native=viewer.dataset.zoom==='native'
+ const shown=Math.max(1,Math.floor(native?actual:fit))
+ img.style.width=shown+'px'
+ img.hidden=false
+ viewer.querySelector('.photo-full-failure').hidden=true
+ viewer.querySelector('.photo-fit').setAttribute('aria-pressed',!native)
+ viewer.querySelector('.photo-native').setAttribute('aria-pressed',native)
+ viewer.querySelector('.photo-full-size').textContent=img.naturalWidth+' × '+img.naturalHeight+' px'
+ if(!native){pan.scrollLeft=0;pan.scrollTop=0}
+}
+
+function photoZoom(viewer,mode){
+ viewer.dataset.zoom=mode
+ renderPhotoZoom(viewer)
+}
+
+function openPhotoViewer(button){
+ const preview=button.querySelector('img')
+ if(!preview.naturalWidth||preview.hidden)return
+ const gallery=button.closest('.album')
+ const viewer=gallery.querySelector('.photo-viewer')
+ const selected=gallery.querySelector('.album-thumb[aria-pressed=true]')
+ const img=viewer.querySelector('.photo-full-image')
+ const url=photoURL(preview.currentSrc||preview.src)||photoCacheURL(preview.currentSrc||preview.src)
+ if(!url)return
+ const caption=selected?.getAttribute('aria-label')||preview.alt
+ viewer.querySelector('.photo-full-caption').textContent=caption
+ viewer.querySelector('.photo-full-size').textContent='Загрузка снимка…'
+ viewer.querySelector('.photo-full-failure').hidden=true
+ img.hidden=true
+ // The enlarged view uses the already selected source and never opens a browser.
+ if(!viewer.open)viewer.showModal()
+ viewer.dataset.zoom='fit'
+ img.alt=caption
+ img.src=url
+ if(img.complete&&img.naturalWidth)renderPhotoZoom(viewer)
+}
+
+function photoLargeError(img){
+ img.hidden=true
+ const viewer=img.closest('.photo-viewer')
+ viewer.querySelector('.photo-full-size').textContent='Снимок недоступен'
+ viewer.querySelector('.photo-full-failure').hidden=false
+}
+
+function photoFullscreen(button){
+ const viewer=button.closest('.photo-viewer')
+ const stage=viewer.querySelector('.photo-stage')
+ if(document.fullscreenElement===stage){document.exitFullscreen().catch(()=>{});return}
+ const unavailable=()=>{viewer.querySelector('.photo-full-size').textContent='Полноэкранный режим недоступен. Снимок открыт здесь.'}
+ if(stage.requestFullscreen)stage.requestFullscreen().catch(unavailable)
+ else unavailable()
+}
+
+function resizePhotoView(){
+ const active=document.querySelector('.photo-viewer[open]')
+ if(active)renderPhotoZoom(active)
+}
+window.addEventListener?.('resize',resizePhotoView)
+document.addEventListener?.('fullscreenchange',resizePhotoView)
 
 function album(r){
  const photos=reportPhotos(r)
- if(!photos.length)return '<p class="no-photo">Фотографий в этом отчёте нет. Если они есть в оригинале, открой публикацию.</p>'
+ if(!photos.length)return '<p class="no-photo">Источник не передал снимки этой публикации.</p>'
  const main=photos.find(p=>p.i===r.main)||photos[0]
  const title=p=>'Фото '+(p.i+1)+(r.labels?.[p.i]?' · '+p.label:'')
  return '<div class="album">'+
-   '<button class="album-photo" aria-label="Увеличить или уменьшить фото" aria-pressed="false" onclick="this.setAttribute(\'aria-pressed\',this.getAttribute(\'aria-pressed\')!==\'true\')">'+
-   farmImage(main)+'<span>Фото недоступно. Проверь оригинал публикации.</span></button>'+
-   '<div class="line"><b class="photo-caption">'+e(title(main))+'</b><small>Нажми на фото для увеличения</small></div>'+
-   '<div class="album-strip">'+photos.map(p=>'<button class="album-thumb" aria-label="'+e(title(p))+'" aria-pressed="'+(p===main)+'" onclick="selectPhoto(this)">'+
-   farmImage(p)+'<span>'+e(p.label)+'</span></button>').join('')+'</div></div>'
+   '<button class="album-photo" aria-label="Открыть фото крупно" disabled onclick="openPhotoViewer(this)">'+
+   farmImage(main)+'<span>Источник не передал доступный снимок.</span></button>'+
+   '<div class="line"><b class="photo-caption">'+e(title(main))+'</b><small class="photo-resolution" aria-live="polite">Загрузка снимка…</small></div>'+
+   '<div class="album-strip">'+photos.map(p=>'<button class="album-thumb" data-sources="'+e(JSON.stringify([p.src,...p.fallbacks]))+'" aria-label="'+e(title(p))+'" aria-pressed="'+(p===main)+'" onclick="selectPhoto(this)">'+
+   farmImage(p,true)+'<span>'+e(p.label)+'</span></button>').join('')+'</div>'+
+   '<dialog class="photo-viewer" aria-label="Снимок из отчёта" data-zoom="fit" onclose="if(this.contains(document.fullscreenElement))document.exitFullscreen().catch(()=>{})">'+
+   '<div class="photo-stage"><div class="photo-full-tools"><div><b class="photo-full-caption"></b><small class="photo-full-size" aria-live="polite"></small></div>'+
+   '<div class="cmds"><button class="photo-fit" aria-pressed="true" onclick="photoZoom(this.closest(\'dialog\'),\'fit\')">Вписать</button>'+
+   '<button class="photo-native" aria-pressed="false" onclick="photoZoom(this.closest(\'dialog\'),\'native\')">1:1</button>'+
+   '<button onclick="photoFullscreen(this)">Полный экран</button><button aria-label="Закрыть фото" onclick="this.closest(\'dialog\').close()">×</button></div></div>'+
+   '<div class="photo-pan" tabindex="0" aria-label="Фотография. Если снимок больше окна, прокручивай его.">'+
+   '<img class="photo-full-image" referrerpolicy="no-referrer" alt="" hidden onload="renderPhotoZoom(this.closest(\'dialog\'))" onerror="photoLargeError(this)">'+
+   '<p class="photo-full-failure" hidden>Источник не передал доступный снимок.</p></div></div></dialog></div>'
 }
 
 function pointLabel(r){
@@ -102,12 +215,23 @@ function measurement(r){
    hourly:(a.lower?'≥ ':a.approx||a.minutes!==60?'≈ ':'')+num(Math.round(rate*100)/100)}
 }
 
+let farmReportBack=null
+function backFromFarmReport(){
+ const previous=farmReportBack
+ farmReportBack=null
+ if(!previous){$('modal').close();return}
+ show(previous.content)
+ $('modal').scrollTop=previous.scroll
+}
+
 function openFarmReport(id){
  // One row, including its own annotations and album. Never fall back to a
  // different post when a refresh drops this id or a detail is missing.
  const r=D.rows.find(p=>p.id===id)
  if(!r){show('<h2>Публикация больше не доступна в этом снимке.</h2>');return}
+ farmReportBack=$('modal').open?{content:$('inside').innerHTML,scroll:$('modal').scrollTop}:null
  const a=measurement(r)
+ const full=(r.body||r.note||'').trim()
  const fields=[['Координаты',pointLabel(r)],['Клипса',r.clip?r.clip+' м':''],['Ориентир',r.spot],
   ['Рыба',r.fish],['Насадка / приманка',r.bait],['Оснастка / проводка',r.rig],
   ['Поводок',r.lead],['Крючок',r.hook],['Прикормка',r.food],['ПВА',r.pva]]
@@ -115,9 +239,10 @@ function openFarmReport(id){
  const result=a?'<div class="report-amount"><strong>'+a.hourly+' серебра / ч</strong><small>'+
    a.amount+' · '+e(r.earn.basis||'По публикации')+'</small>'+
    (a.flags.length?'<b>'+a.flags.join(' · ')+'</b>':'')+'</div>':'<p>Нет однозначной суммы за указанное время. В расчёт не входит.</p>'
- show('<article class="farm-report"><h2>'+e(r.lake)+'</h2><p>'+fmt(r.t)+' МСК · '+reportLinks(r)+' · № '+e(r.id)+'</p>'+
+ show('<article class="farm-report"><div class="line">'+btn('← К отчётам','backFromFarmReport()','link')+'</div><h2>'+e(r.lake)+'</h2><p>'+fmt(r.t)+' МСК · '+reportLinks(r)+' · № '+e(r.id)+'</p>'+
    '<div class="report-columns"><div>'+result+'<dl>'+detail+'</dl></div>'+album(r)+'</div>'+
-   (r.note?'<div class="report-note"><h3>Из публикации</h3><p>'+e(r.note)+'</p></div>':'')+
+   (full?'<div class="report-note"><h3>'+(r.body?'Сохранённый текст публикации':'Комментарий')+
+     '</h3><p style="white-space:pre-wrap">'+e(full)+'</p></div>':'<p class="dim">Текст публикации недоступен в этом снимке.</p>')+
    '<small>Все детали относятся к одному отчёту. Сумма не гарантирует такой же улов и не учитывает твои расходы.</small></article>')
 }
 function help(){
@@ -262,7 +387,7 @@ function about(){
  table(['Источник','В базе','Загрузка'],sources)+
  '<p>В приложении отчёты обновляются при запуске и каждые 30 минут. «Обновить» запрашивает расширенную подборку. Если источник недоступен, остаётся последняя копия.</p>'+
  '<p>«Фарм» сравнивает отдельные отчёты: сумма за сессию × 60 / длительность в минутах. Основание суммы указано в карточке. Вероятные повторы, короткие сессии, оценки, нижние границы и суммы с кафе показаны отдельно. Периоды отсчитываются от снимка.</p>'+
- '<p>Число публикаций зависит от активности сообщества. История неполная. Изменение доли постов не равно изменению вероятности поклёвки.</p><h3>Мои снасти</h3><p>'+gear(sea)+' '+gear('Медное')+' '+gear('Ахтуба')+'</p><p>'+link('https://rf4game.ru/records/','Рекорды')+' · '+link('https://rf4game.ru/news/','Новости')+' · '+link('https://rf4game.ru/rules/','Правила')+'</p><p>Независимый помощник без официального одобрения. Не использует игровой клиент, экран или управление.</p>')
+ '<p>Число публикаций зависит от активности сообщества. История неполная. Изменение доли постов не равно изменению вероятности поклёвки.</p><h3>Мои снасти</h3><p>'+gear(sea)+' '+gear('Медное')+' '+gear('Ахтуба')+'</p><p>Независимый помощник без официального одобрения. Не использует игровой клиент, экран или управление.</p>')
 }
 function sync(){tell('sync')}
 let waiting=false

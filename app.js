@@ -3,7 +3,7 @@ const e=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt
 const num=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:3}), now=()=>Date.now()/1000
 const fmt=t=>new Date(t*1000).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})
 const norm=s=>String(s).toLowerCase().replaceAll('ё','е').replace(/[^a-zа-я0-9]/g,'')
-const link=(url,txt)=>'<a target="_blank" rel="noopener noreferrer" href="'+e(url)+'">'+e(txt)+' ↗</a>'
+const link=(_url,txt)=>'<span class="source-label">'+e(txt)+'</span>'
 const empty='<div class="empty">Нет подходящих записей. Измени фильтры или период.</div>'
 const box=(title,body)=>'<section class="box"><h2>'+title+'</h2>'+body+'</section>'
 const table=(heads,rows)=>!rows.length?empty:'<div class="scroll"><table><thead><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
@@ -44,41 +44,32 @@ function redraw(){
 function render(){$('screen').innerHTML=[farms,summary,trends,rares,marine,contest][tab]()}
 const recent=(a,h=hours)=>a.filter(r=>r.t>D.asof-h*3600&&r.t<=D.asof)
 const match=r=>(!lake||r.lake===lake)&&norm([r.fish,r.xy,r.spot,r.lake,r.bait,r.note].join(' ')).includes(norm(q))
-const list=(a,n=60)=>a.length?a.slice(0,n).map(x=>'<div class="item"><div class="line"><b>'+e(x.fish||'Отчёт о фарме')+'</b><small>'+fmt(x.t)+'　'+link(x.url,x.src)+(x.more?' '+link(x.more,'дубль'):'')+'</small></div><div>'+e(x.lake)+'　<span class="up">'+e(x.xy)+'</span> '+e(x.spot)+(x.clip?' · клипса '+e(x.clip)+' м':'')+'</div>'+(x.bait?'<span class="pill gold">'+e(x.bait)+'</span>':'')+(x.note?'<p>'+e(x.note)+'</p>':'')+'</div>').join(''):empty
+const list=(a,n=60)=>a.length?a.slice(0,n).map(x=>'<div class="item"><div class="line"><b>'+e(x.fish||'Отчёт о фарме')+
+ '</b><small>'+fmt(x.t)+' МСК · '+e(x.src)+'</small></div><div>'+e(x.lake)+'　<span class="up">'+e(x.xy)+'</span> '+e(x.spot)+(x.clip?' · клипса '+e(x.clip)+' м':'')+'</div>'+
+ (x.bait?'<p>'+e(x.bait)+'</p>':'')+(x.note?'<p class="dim">'+e(x.note)+'</p>':'')+btn('Открыть отчёт',call('openWebReport',x.id),'link')+'</div>').join(''):empty
+function openWebReport(id){
+ const r=D.rows.find(x=>x.id===id)
+ if(!r)return
+ const fields=[['Водоём',r.lake],['Координаты',r.xy],['Ориентир',r.spot],['Клипса',r.clip?r.clip+' м':''],
+   ['Рыба',r.fish],['Насадка',r.bait],['Сборка',r.rig]]
+ show('<h2>'+e(r.fish||'Отчёт')+'</h2><p>'+fmt(r.t)+' МСК · '+e(r.src)+'</p>'+
+   table(['Параметр','В отчёте'],fields.map(([name,value])=>[name,e(value||'Нет данных')]))+
+   (r.body||r.note?'<p style="white-space:pre-wrap">'+e(r.body||r.note)+'</p>':'<p>В снимке нет текста отчёта.</p>'))
+}
 const bar=p=>'<div class="bar"><i style="width:'+Math.min(100,p)+'%"></i></div>'
 function ranking(a,fn,n=6){
  let g=group(a,fn).slice(0,n)
  return g.length?g.map(([name,r])=>'<div class="line"><span>'+e(name)+'</span><b>'+r.length+'</b></div>'+bar(r.length/g[0][1].length*100)).join(''):empty
 }
 let official=read('official',[])
-function recordImport(){
- show('<h2>Рекорды из разных регионов</h2><p>Открой '+link('https://rf4game.ru/records/','рекорды РР4')+', выбери регион и скопируй строки таблицы вместе с названием рыбы. Поддерживаются русские названия и вес в кг. Если браузер не копирует приманку с картинки, поле останется пустым.</p><div class="tools"><input id="region" value="RU" maxlength="20" placeholder="Регион"></div><textarea id="recText" oninput="recPreview()"></textarea><p id="recResult"></p>'+btn('Заменить данные региона','saveRecords()','primary')+' '+btn('Очистить импорт','if(confirm("Удалить импортированные рекорды?")){official=[];save("official",official);modal.close();render()}'))
-}
-function readRecords(){
- let f='',r=[],region=$('region').value.trim().toUpperCase()
- let parts=$('recText').value.trim().split(/[\n\t]+/).map(x=>x.trim()).filter(Boolean)
- for(let i=0;i<parts.length;i++){
-   let word=parts[i],sp=D.w.find(x=>norm(x[0])===norm(word))
-   if(sp){f=sp[0];continue}
-   let m=word.match(/^([\d., ]+)\s*кг$/i)
-   if(!m||!f)continue
-   let val=Number(m[1].replaceAll(' ','').replace(',','.'))
-   let water=(parts[i+1]||'').replace(/^(р|оз)\.\s*/i,'').replace('Ладожское оз.','Ладожское озеро')
-   let date=parts.findIndex((x,j)=>j>i+1&&j<=i+4&&/^\d\d\.\d\d\.\d{2,4}$/.test(x))
-   if(!region||!water||!val||date<0)continue
-   r.push([f,water,val,date===i+4?parts[i+2]:'',parts[date],region])
- }
- return r.slice(0,2000)
-}
-function recPreview(){let a=readRecords();$('recResult').textContent='Строк — '+a.length+(a.length?' · '+a[0].join(' / '):'')}
-function saveRecords(){
- let a=readRecords();if(!a.length){recPreview();return}
- official=[...a,...official.filter(r=>r[5]!==a[0][5])];save('official',official);modal.close();render()
-}
 function summary(){
  let a=recent(rows).filter(match).filter(r=>view!=='farm'||r.farm)
- if(view==='stats')return box('Личные подборки по регионам',btn('Вставить с сайта РР4','recordImport()')+(official.length?table(['Вид','Водоём','кг','Приманка','Дата','Регион'],official.filter(([fish,lake,,bait])=>match({fish,lake,bait})).map(r=>r.map(e))):'<p>Добавь нужные регионы вручную. Подборки хранятся отдельно от сводки RF4MAP.</p>'))+box('Рекорды · '+fmt(D.sources['Рекорды']),'<p>'+link(map+'statistics','RF4MAP')+' · Доступная часть суточной таблицы. Фильтр периода относится к отчётам.</p>'+table(['Рыба','Водоём','Записей','Средний вес, кг','Макс., кг'],D.stats.filter(([f,l])=>match({fish:f,lake:l})).map(([f,l,c,av,m])=>[e(f),e(l),c,num(av),num(m)])))
- return '<div class="grid">'+box('Чаще упоминают',ranking(a,x=>view==='farm'?x.lake:x.fish,5))+box('Наживки в отчётах',ranking(a,x=>x.bait,5))+'</div>'+box((view==='farm'?'Точки фарма':'Публикации')+' · '+a.length,'<p>Время публикации по Москве. Координаты RF4MAP могут указывать центр группы. Клик по источнику откроет детали.</p>'+list(a,500))
+ if(view==='stats')return box('Рекорды сообщества · '+fmt(D.sources['Рекорды']),
+ '<p>Суточная подборка RF4MAP из доступного снимка. Не официальный рейтинг игры.</p>'+table(['Рыба','Водоём','Записей','Средний вес, кг','Макс., кг'],
+ D.stats.filter(([f,l])=>match({fish:f,lake:l})).map(([f,l,c,av,m])=>[e(f),e(l),c,num(av),num(m)])))+
+ (official.length?box('Ранее сохранённые рекорды',table(['Вид','Водоём','кг','Приманка','Дата','Регион'],
+ official.filter(([fish,lake,,bait])=>match({fish,lake,bait})).map(r=>r.map(e)))):'')
+ return '<div class="grid">'+box('Чаще упоминают',ranking(a,x=>view==='farm'?x.lake:x.fish,5))+box('Наживки в отчётах',ranking(a,x=>x.bait,5))+'</div>'+box((view==='farm'?'Точки фарма':'Публикации')+' · '+a.length,'<p>Время публикации по Москве. Координаты RF4MAP могут указывать центр группы. Детали открываются в карточке внутри Oxygen.</p>'+list(a,500))
 }
 function explore(l){nav(1);lake=l;hours=72;redraw()}
 function trends(){
@@ -136,32 +127,11 @@ function fishInfo(f){
  show('<h2>'+e(f)+'</h2><div class="num blue">от '+num(w)+' кг</div><p>'+e(ls.join(' · '))+'</p>'+(b?.[1].length?'<h3>Приманки по морскому справочнику</h3>'+e(b[1].join(' · ')):'')+'<h3>Отчёты за доступный период</h3>'+list(a))
 }
 
-let routes=read('routes',[])
-function storeRoute(){
- let name=$('routeName').value.trim()
- if(!name||!route.length){$('routeName').placeholder='Укажи название и точки';return}
- routes=[{name,route:route.slice()},...routes.filter(r=>r.name!==name)].slice(0,30)
- save('routes',routes);render()
-}
-function restoreRoute(i){if(i<0)return;route=routes[i].route.slice();selected=-1;save('route',route);render()}
-let route=read('route',[]),selected=-1,hire=read('hire',120),speed=read('speed',0)
-function routeAdd(i){if(i<0)return;selected=i;route.push(D.zones[i].slice(0,3));save('route',route);render()}
-function manual(){let m=$('xy').value.match(/^\s*(\d{1,4})\s*[:, ]\s*(\d{1,4})\s*$/);if(!m||Math.max(+m[1],+m[2])>1000){$('xy').value='';$('xy').placeholder='0–1000 по X и Y';return}selected=-1;route.push(['Своя точка',+m[1],+m[2]]);save('route',route);render()}
+let seaLimit=30
 function marine(){
- let dist=route.reduce((s,[,x,y],i)=>i?s+Math.hypot(x-route[i-1][1],y-route[i-1][2]):0,0)
- let svg='<svg class="map" viewBox="0 0 1000 1000"><defs><pattern id="grid" width="100" height="100" patternUnits="userSpaceOnUse"><path d="M100 0H0V100" fill="none" stroke="#32607a" stroke-width="2"/></pattern></defs><rect width="1000" height="1000" fill="url(#grid)"/>'+
- Array.from({length:9},(_,i)=>'<text x="'+((i+1)*100)+'" y="985" text-anchor="middle">'+(i+1)*100+'</text><text x="8" y="'+(900-i*100)+'">'+(i+1)*100+'</text>').join('')+
- '<polyline fill="none" stroke="#fff1ba" stroke-width="4" stroke-dasharray="10 5" points="'+route.map(([,x,y])=>x+','+(1000-y)).join(' ')+'"/>'+
- D.zones.map(([label,x,y,type],i)=>'<g data-n="'+i+'" onclick="routeAdd('+i+')" transform="translate('+x+' '+(1000-y)+')"><title>'+e(label)+' · '+x+':'+y+'</title><circle r="16" stroke="'+(i===selected?'white':'none')+'" stroke-width="4" fill="'+(type==='BANK'?'#65e0c3':'#91b8ff')+'"/><text text-anchor="middle" y="'+(label.startsWith('Банка 43')||i%2?40:-24)+'" style="font-size:23px">'+e(label.split(' ')[1])+'</text></g>').join('')+
- route.map(([,x,y],i)=>'<circle cx="'+x+'" cy="'+(1000-y)+'" r="10" fill="#ffcc80" pointer-events="none"/>').join('')+'</svg>'
- let a=rows.filter(r=>r.lake===sea)
- if(selected>=0){let [s,x,y]=D.zones[selected];a=a.filter(r=>{let [u,v]=r.xy.split(':').map(Number);return Math.hypot(u-x,v-y)<20||!r.xy&&r.spot.includes(s.split(' ')[1])})}
- return '<div class="grid cols">'+box('План переходов','<small><span class="up">● Банки</span>　<span class="blue">● Ямы</span>　Клик добавляет точку. Север сверху.</small>'+svg+'<p>Условная сетка X:Y, ориентиры округлены. Линии соединяют центры напрямую. Берег, глубины по пути и проходимость не учитываются.</p>'+link(map+'location/17','Сверить по карте RF4MAP'))+
- box('Маршрут · '+route.length,'<div class="tools">'+(routes.length?pick([[-1,'Мои маршруты'],...routes.map((r,i)=>[i,r.name])],-1,'restoreRoute(+this.value)'):'')+pick([[-1,'Добавить банку или яму'],...D.zones.map((z,i)=>[i,z[0]])],-1,'routeAdd(+this.value)')+'<input style="width:155px" id="xy" placeholder="X:Y">'+btn('Добавить','manual()')+'</div>'+route.map(([s,x,y],i)=>'<div class="line item"><b>'+(i+1)+'. '+e(s)+'</b><span>'+x+':'+y+'</span></div>').join('')+
- btn('Отменить шаг','route.pop();save("route",route);selected=-1;render()')+' '+btn('Все отчёты','selected=-1;render()')+
- '<div class="tools"><input type="text" id="routeName" placeholder="Название маршрута" maxlength="60">'+btn('Сохранить','storeRoute()')+'</div><p>По прямой ≈ '+Math.round(dist)+' ед. координат.</p><div class="tools"><label>Аренда, мин<input type="number" min="0" value="'+hire+'" onchange="hire=Math.max(0,+this.value);save(\'hire\',hire);render()"></label><label>Скорость, ед./мин<input type="number" min="0" value="'+speed+'" onchange="speed=Math.max(0,+this.value);save(\'speed\',speed);render()"></label></div>'+(speed?'<b>На ловлю ≈ '+Math.floor(hire-dist/speed)+' мин</b><small>Без обратного пути, если его нет в маршруте.</small>':'<small>Для оценки времени укажи свою скорость по координатам.</small>')+'<p>'+gear(sea)+'</p>')+'</div>'+
- box(selected>=0?e(D.zones[selected][0])+' · в радиусе 20 единиц или по названию':'Морские отчёты',list(a,30))+
- box('Приманки по видам · RF4MAP',table(['Рыба','Упоминаемые приманки'],D.sea.filter(x=>x[1].length).map(([f,b])=>[e(f),e(b.join(' · '))])))
+ const posts=D.rows.filter(r=>r.lake===sea)
+ return box('Публикации · Норвежское море',list(posts,seaLimit)+
+   (posts.length>seaLimit?btn('Показать ещё '+Math.min(30,posts.length-seaLimit),'seaLimit+=30;render()'):''))
 }
 let eventData=read('event',{rule:'sum',n:3,goal:1000,limit:0,mins:60,until:0,fish:'',water:'',catches:[],note:''})
 function updateEvent(repaint=true){for(let k of ['rule','fish','water','note','n','goal','limit','mins']){let el=$(k);eventData[k]=el.type==='number'?Math.max(0,+el.value):el.value}eventData.n=Math.max(1,Math.floor(eventData.n));save('event',eventData);if(repaint)render()}

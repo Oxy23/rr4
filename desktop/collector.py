@@ -51,7 +51,7 @@ def detail(s,example):
         xy=f'{round(x)}:{round(y)}' if x is not None and y is not None else ''
         yield dict(id='m'+str(p['id']),url=example['url'],src='RF4MAP',lake=example['lake'],
           xy=xy,spot='',clip=p.get('clip') or '',fish=fish,t=core.stamp(p['createdAt']),
-          bait=(p.get('bait') or {}).get('name',''),note=note,photos=images(p.get('imageUrls') or []),
+          bait=(p.get('bait') or {}).get('name',''),note=note,body=(p.get('notes') or '')[:8000],photos=images(p.get('imageUrls') or []),
           exact=x is not None and y is not None,
           origin=p.get('sourceUrl') if re.fullmatch(r'https://vk\.com/wall-?\d+_\d+',p.get('sourceUrl') or '') else '',
           farm=bool(re.search(r'\bфарм|серебр[аоу]|\bсер[ыа]\b',note,re.I)),
@@ -86,6 +86,7 @@ def telegram(old):
                 row['note']=(row['note'].partition(' · ')[0]+' · '+comment if row['farm'] and ' · ' in row['note'] else comment)[:480]
             if temp:row['note']=temp[1].strip()+' · '+row['note']
             row['fish']=re.sub(' {2,}',' / ',row['fish'])
+            row['body']=body[:8000]
             row['photos']=album(raw)
             row['farm'] |= bool(re.search(r'\bфарм\w*',body,re.I))
             result.append(row)
@@ -118,7 +119,10 @@ def channels():
                 parts=dict(re.findall(r'data-post="rr4pepper/(\d+)"(.*?)(?=data-post="|$)',page,re.S))
                 part=list(core.pepper(page))
                 for r in part:
-                    r['photos']=album(parts[r['id'][1:]])
+                    raw=parts[r['id'][1:]]
+                    r['photos']=album(raw)
+                    msg=re.search('tgme_widget_message_text[^>]*>(.*?)</div>',raw,re.S)
+                    if msg:r['body']=core.plain(msg[1]).split('✍')[0].strip()[:8000]
                     r['farm']=True
             else:part=list(posts(page,channel))
             if not part:raise ValueError('no posts')
@@ -227,6 +231,7 @@ def collect(d):
                         if prev.get('photos'):r['photos']=prev['photos']
                     if r['src']=='Перчик' and len(prev['note'])>len(r['note']):r['note']=prev['note']
                     if not r.get('photos') and prev.get('photos'):r['photos']=prev['photos']
+                    if len(r.get('body',''))<len(prev.get('body','')):r['body']=prev['body']
                 old[r['id']]=r
     def due(k,s):return initial or now-status.get(k,0)>=(300 if deep else s) or k in d.get('errors',[])
     def read_feeds():

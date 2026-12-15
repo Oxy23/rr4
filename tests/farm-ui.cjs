@@ -8,7 +8,7 @@ const vm = require('node:vm')
 const asset = file => fs.readFileSync(path.join(__dirname, '..', 'desktop', file), 'utf8')
 const seed = JSON.parse(asset('snapshot.json'))
 const nodes = Object.create(null)
-const get = id => nodes[id] ??= {innerHTML:'',textContent:'',showModal(){},close(){}}
+const get = id => nodes[id] ??= {innerHTML:'',textContent:'',open:false,scrollTop:0,showModal(){this.open=true},close(){this.open=false}}
 get('data').textContent = JSON.stringify(seed)
 const settings = new Map([
   ['oxy.cost','{"Медное":15}'],
@@ -38,7 +38,12 @@ assert.doesNotMatch(screen(), /RF4DB|Вставить рейтинг|765432|Ст
 for (let i=0;i<6;i++) {
   run('nav('+i+')')
   assert.ok(screen().length>100)
+  assert.doesNotMatch(screen(),/<a\b[^>]*href=/i)
 }
+run('nav(4)')
+assert.match(screen(), /Публикации · Норвежское море/)
+assert.doesNotMatch(screen(), /План переходов|Мои маршруты|План маршрута|<svg|routeName/i)
+assert.match(screen(), /Открыть отчёт/)
 run('nav(0);about()')
 assert.doesNotMatch(details(), /undefined|href=""/)
 run('community()')
@@ -54,11 +59,11 @@ if (seedRate) {
 // Two similar posts, none of their fields should travel between them.
 const t = Math.floor(Date.now()/1000)
 const a = {id:'p10',url:'https://t.me/rr4pepper/10',src:'Перчик',farm:true,lake:'Медное',
-  xy:'11:22',fish:'Карп',bait:'',spot:'',clip:'',t,note:'Первая публикация <script>',
+  xy:'11:22',fish:'Карп',bait:'',spot:'',clip:'',t,note:'Первая публикация <script>',body:'Первая публикация <script>\nДополнительное описание сборки.',
   earn:{total:1501,minutes:120,basis:'Рынок на фото 2'},verified:{main:1},
   main:1,labels:{1:'Сборка'},photos:['https://bad.example/x','https://cdn4.telesco.pe/img.jpg']}
 const b = {...a,id:'g20',url:'https://t.me/rf4map/20',src:'RF4MAP · TG',t:t-90,
-  clip:'22',bait:'Чужая насадка',rig:'Чужой монтаж',note:'Вторая публикация',verified:undefined,
+  clip:'22',bait:'Чужая насадка',rig:'Чужой монтаж',note:'Вторая публикация',body:'Вторая публикация',verified:undefined,
   photos:['https://cdn4.telesco.pe/other.jpg'],main:0,labels:{}}
 const price = (id,minutes,total,extras={})=>({...a,id,xy:id,t:t-300,
   earn:{minutes,total,...extras},verified:undefined,labels:{},photos:[]})
@@ -115,6 +120,13 @@ assert.equal(img.hidden,true)
 assert.doesNotMatch(screen(), /RF4DB|Свой улов|Вставить рейтинг|765432/i)
 assert.equal(run('typeof importFarm'), 'undefined')
 assert.equal(run('typeof manualFarm'), 'undefined')
+run('nav(1);show("<h2>Проверочный список</h2>");openFarmReport("p10")')
+assert.match(details(), /Сохранённый текст публикации/)
+assert.match(details(), /Дополнительное описание сборки/)
+assert.doesNotMatch(details(), /<a\b[^>]*href=|<script>/i)
+run('backFromFarmReport()')
+assert.match(details(), /Проверочный список/)
+run('nav(0)')
 receive('error')
 assert.match(get('alerts').innerHTML,/Обновить отчёты не удалось/)
 assert.match(screen(), /data-id="p10"/)
@@ -137,11 +149,15 @@ for(const filename of ['app.js','desktop/core.js','desktop/shell.js','desktop/co
   assert.doesNotMatch(fs.readFileSync(path.join(root,filename),'utf8'), /rf4db|2dba687e-86a3-4740-b63b-722315f6f4e2/i,filename)
 }
 const webNodes=Object.create(null)
-const getWeb=id=>webNodes[id]??={innerHTML:'',textContent:'',showModal(){},close(){}}
+const getWeb=id=>webNodes[id]??={innerHTML:'',textContent:'',open:false,scrollTop:0,showModal(){this.open=true},close(){this.open=false}}
 getWeb('data').textContent=fs.readFileSync(path.join(root,'reports.json'),'utf8')
 const webCtx=vm.createContext({document:{getElementById:getWeb},window:{scrollTo(){}},setInterval(){},
   localStorage:{getItem:k=>settings.get(k),setItem(){}}})
 vm.runInContext(fs.readFileSync(path.join(root,'app.js'),'utf8'),webCtx)
 assert.match(getWeb('screen').innerHTML,/Фарм по отчётам/)
+assert.doesNotMatch(getWeb('screen').innerHTML,/<a\b[^>]*href=/i)
 assert.doesNotMatch(getWeb('screen').innerHTML,/RF4DB|765432|Старый импорт|Вставить рейтинг/i)
+vm.runInContext('nav(4)',webCtx)
+assert.match(getWeb('screen').innerHTML,/Публикации · Норвежское море/)
+assert.doesNotMatch(getWeb('screen').innerHTML,/<svg|routeName|План переходов/i)
 console.log('Farm UI: OK · ranking, provenance, gallery, refresh, 6 tabs, no legacy farm data in desktop or web')
