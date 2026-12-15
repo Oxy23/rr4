@@ -1,7 +1,125 @@
-let showPoints=false,focusLake='',chartHours=72,sourceOnly=''
+let focusLake='',chartHours=72,sourceOnly='',farmMode='posts',refreshFailed=false
+const farmPeriods=[[24,'24 ч'],[72,'3 дня'],[168,'7 дней'],[720,'30 дней']]
+let farmHours=read('farmHours',168)
+if(!farmPeriods.some(([n])=>n===farmHours))farmHours=168
 const bridge=window.chrome?.webview
 const tell=message=>bridge?.postMessage(message)
-const links={'Перчик':'https://t.me/s/rr4pepper','RF4MAP':map+'points','Рекорды':map+'statistics','ФармТроф':ft,'Море':map+'location/17','Наживки':map+'fishes','Точки':map+'points'}
+const links={'Перчик':'https://t.me/s/rr4pepper','Перчик · фарм':'https://t.me/s/rr4pepper?q=фарм',
+ 'Все точки':'https://t.me/s/RussianFishRR4','RF4MAP · TG':'https://t.me/s/rf4map','RF4MAP':map+'points',
+ 'Рекорды':map+'statistics','ФармТроф':ft,'Море':map+'location/17','Наживки':map+'fishes','Точки':map+'points'}
+
+function refreshWarning(){
+ const errors=D.errors||[], noFeeds=D.refresh?.farmSources?.length===0
+ const stale=now()-D.asof>21600
+ if(!refreshFailed&&!noFeeds&&!stale&&!errors.length)return ''
+ const detail=errors.length?'<details><summary>Недоступные источники · '+errors.length+'</summary>'+e(errors.join(', '))+'</details>':''
+ const title=refreshFailed||noFeeds?'Обновить отчёты не удалось.':stale?'Снимку больше шести часов.':'Часть источников не обновилась.'
+ return '<div class="note">'+title+' Периоды считаются от снимка на '+fmt(D.asof)+' МСК.'+detail+'</div>'
+}
+
+function reportLinks(r){
+ // A map cluster is not a permalink to a particular author's catch.
+ const result=[]
+ if(/^https:\/\/vk\.com\/wall-?\d+_\d+$/.test(r.origin))result.push(link(r.origin,'Публикация ВК'))
+ const telegram=/^https:\/\/t\.me\/(rr4pepper|rf4map|RussianFishRR4)\/(\d+)$/.exec(r.url)
+ if(telegram&&({rr4pepper:'p',rf4map:'g',RussianFishRR4:'v'})[telegram[1]]+telegram[2]===r.id)
+   result.push(link(r.url,r.src||'Публикация'))
+ if(/^https:\/\/rf4map\.ru\/points\/\d+$/.test(r.url))result.push(link(r.url,'Группа точек RF4MAP'))
+ return result.join(' · ')||e(r.src||'Нет ссылки на источник')
+}
+
+function photoURL(raw){
+ if(typeof raw!=='string'||!/^https:\/\/(?:cdn\d+\.(?:telesco\.pe|telegram-cdn\.org)|sun\d+-\d+\.(?:vkuserphoto\.ru|userapi\.com))\/[^\s\\]+$/.test(raw))return ''
+ return raw
+}
+
+function reportPhotos(r){
+ if(!Array.isArray(r.photos))return []
+ return r.photos.slice(0,10).map((raw,i)=>{
+   const remote=photoURL(raw), name=r.id+'-'+i+'.jpg'
+   const cached=bridge&&/^[pgv]\d+-\d\.jpg$/.test(name)&&Array.isArray(D.albums)&&D.albums.includes(name)
+   const src=cached?'https://albums.oxygen.example/'+name:remote
+   return {i,src,remote,label:r.labels?.[i]||'Фото '+(i+1)}
+ }).filter(p=>p.src)
+}
+
+function farmImage(p){
+ const fallback=p.src!==p.remote&&p.remote?' data-fallback="'+e(p.remote)+'"':''
+ return '<img src="'+e(p.src)+'"'+fallback+' referrerpolicy="no-referrer" alt="'+e(p.label)+'" onerror="farmPhotoError(this)">'
+}
+
+function farmPhotoError(img){
+ const remote=photoURL(img.dataset.fallback)
+ delete img.dataset.fallback
+ if(remote){img.src=remote;return}
+ img.hidden=true
+ img.parentElement.classList.add('expired')
+ if(img.parentElement.classList.contains?.('album-photo')){
+   img.parentElement.setAttribute('aria-pressed','false')
+   img.parentElement.disabled=true
+ }
+}
+
+function selectPhoto(button){
+ const gallery=button.closest('.album')
+ const focus=gallery.querySelector('.album-photo')
+ const clicked=button.querySelector('img')
+ gallery.querySelectorAll('.album-thumb').forEach(el=>el.setAttribute('aria-pressed',el===button))
+ focus.classList.toggle('expired',clicked.hidden)
+ focus.disabled=clicked.hidden
+ focus.setAttribute('aria-pressed','false')
+ focus.querySelector('img').replaceWith(clicked.cloneNode())
+ gallery.querySelector('.photo-caption').textContent=button.getAttribute('aria-label')
+}
+
+function album(r){
+ const photos=reportPhotos(r)
+ if(!photos.length)return '<p class="no-photo">Фотографий в этом отчёте нет. Если они есть в оригинале, открой публикацию.</p>'
+ const main=photos.find(p=>p.i===r.main)||photos[0]
+ const title=p=>'Фото '+(p.i+1)+(r.labels?.[p.i]?' · '+p.label:'')
+ return '<div class="album">'+
+   '<button class="album-photo" aria-label="Увеличить или уменьшить фото" aria-pressed="false" onclick="this.setAttribute(\'aria-pressed\',this.getAttribute(\'aria-pressed\')!==\'true\')">'+
+   farmImage(main)+'<span>Фото недоступно. Проверь оригинал публикации.</span></button>'+
+   '<div class="line"><b class="photo-caption">'+e(title(main))+'</b><small>Нажми на фото для увеличения</small></div>'+
+   '<div class="album-strip">'+photos.map(p=>'<button class="album-thumb" aria-label="'+e(title(p))+'" aria-pressed="'+(p===main)+'" onclick="selectPhoto(this)">'+
+   farmImage(p)+'<span>'+e(p.label)+'</span></button>').join('')+'</div></div>'
+}
+
+function pointLabel(r){
+ return r.xy?(r.exact===false?'Центр группы ≈ '+r.xy:r.xy):''
+}
+function measurement(r){
+ const a=r.earn
+ if(!a||!Number.isFinite(a.total)||!Number.isInteger(a.minutes)||a.minutes<20||a.minutes>360)return
+ const rate=a.total*60/a.minutes
+ if(rate<1||rate>5000)return
+ const flags=[]
+ if(a.minutes<60)flags.push('Короткая сессия')
+ if(a.lower)flags.push('Нижняя граница')
+ if(a.approx)flags.push('Оценка автора')
+ if(a.includesCafe)flags.push('С кафе')
+ return {rate,flags,amount:(a.lower?'≥ ':a.approx?'≈ ':'')+num(a.total)+' за '+a.minutes+' мин',
+   hourly:(a.lower?'≥ ':a.approx||a.minutes!==60?'≈ ':'')+num(Math.round(rate*100)/100)}
+}
+
+function openFarmReport(id){
+ // One row, including its own annotations and album. Never fall back to a
+ // different post when a refresh drops this id or a detail is missing.
+ const r=D.rows.find(p=>p.id===id)
+ if(!r){show('<h2>Публикация больше не доступна в этом снимке.</h2>');return}
+ const a=measurement(r)
+ const fields=[['Координаты',pointLabel(r)],['Клипса',r.clip?r.clip+' м':''],['Ориентир',r.spot],
+  ['Рыба',r.fish],['Насадка / приманка',r.bait],['Оснастка / проводка',r.rig],
+  ['Поводок',r.lead],['Крючок',r.hook],['Прикормка',r.food],['ПВА',r.pva]]
+ const detail=fields.map(([name,value])=>'<dt>'+name+'</dt><dd>'+(value?e(value):'<span class="dim">Нет данных</span>')+'</dd>').join('')
+ const result=a?'<div class="report-amount"><strong>'+a.hourly+' серебра / ч</strong><small>'+
+   a.amount+' · '+e(r.earn.basis||'По публикации')+'</small>'+
+   (a.flags.length?'<b>'+a.flags.join(' · ')+'</b>':'')+'</div>':'<p>Нет однозначной суммы за указанное время. В расчёт не входит.</p>'
+ show('<article class="farm-report"><h2>'+e(r.lake)+'</h2><p>'+fmt(r.t)+' МСК · '+reportLinks(r)+' · № '+e(r.id)+'</p>'+
+   '<div class="report-columns"><div>'+result+'<dl>'+detail+'</dl></div>'+album(r)+'</div>'+
+   (r.note?'<div class="report-note"><h3>Из публикации</h3><p>'+e(r.note)+'</p></div>':'')+
+   '<small>Все детали относятся к одному отчёту. Сумма не гарантирует такой же улов и не учитывает твои расходы.</small></article>')
+}
 function help(){
  show('<h2>Как пользоваться Oxygen</h2>'+document.getElementById('guide').innerHTML)
 }
@@ -35,10 +153,10 @@ function lakeChart(a){
  let buckets=Array.from({length:24},()=>0),step=chartHours*150
  for(let r of a){let i=23-Math.floor((D.asof-r.t)/step);if(i>=0)buckets[i]++}
  let max=Math.max(1,...buckets)
- return '<div class="line"><b>Публикации на водоёме</b>'+pick([[24,'Сутки'],[72,'3 дня'],[168,'Неделя']],chartHours,'chartHours=+this.value;render()')+'</div><div class="ticks" role="img" aria-label="Число публикаций по времени">'+buckets.map((v,i)=>'<div title="'+fmt(D.asof-(24-i)*step)+' · '+v+'"><i style="height:'+((v/max)*76)+'%"><span>'+(v||'')+'</span></i></div>').join('')+'</div><div class="line time"><small>'+fmt(D.asof-chartHours*3600)+'</small><small>'+a.length+' за период</small><small>'+fmt(D.asof)+'</small></div>'
+ return '<div class="line"><b>Публикации на водоёме</b>'+pick([[24,'Сутки'],[72,'3 дня'],[168,'Неделя']],chartHours,'chartHours=+this.value;activeXY="";community()')+'</div><div class="ticks" role="img" aria-label="Число публикаций по времени">'+buckets.map((v,i)=>'<div title="'+fmt(D.asof-(24-i)*step)+' · '+v+'"><i style="height:'+((v/max)*76)+'%"><span>'+(v||'')+'</span></i></div>').join('')+'</div><div class="line time"><small>'+fmt(D.asof-chartHours*3600)+'</small><small>'+a.length+' за период</small><small>'+fmt(D.asof)+'</small></div>'
 }
 let activeXY=''
-function selectLake(l){focusLake=l;activeXY='';render()}
+function selectLake(l){focusLake=l;activeXY='';community()}
 function field(x,a){
  const places=group(a.filter(r=>/^\d{1,4}:\d{1,4}$/.test(r.xy)),r=>r.xy)
  places.sort((u,v)=>v[1].filter(r=>r.farm).length-u[1].filter(r=>r.farm).length)
@@ -51,54 +169,158 @@ function field(x,a){
  const dx=Math.max(...xs)-minX,dy=Math.max(...ys)-minY,s=Math.min(78/Math.max(1,dx),32/Math.max(1,dy))
  const dots=places.map(([k,rs],i)=>{
    let px=50+(xs[i]-minX-dx/2)*s,py=50-(ys[i]-minY-dy/2)*s*2.35
-   return '<button aria-label="Точка '+k+'" title="'+k+' · '+rs.length+' шт." class="pin" aria-pressed="'+(k===xy)+'" style="left:'+px+'%;top:'+py+'%" onclick="activeXY=\''+k+'\';render()"></button>'
+   return '<button aria-label="Точка '+k+'" title="'+k+' · '+rs.length+' шт." class="pin" aria-pressed="'+(k===xy)+'" style="left:'+px+'%;top:'+py+'%" onclick="activeXY=\''+k+'\';community()"></button>'
  }).join('')
  const mark=point.spot|| (point.clip?'Клипса '+point.clip+' м':'Координаты из отчёта')
- return '<div class="field"><div><div class="line"><small>Координаты из отчётов</small>'+pick([[24,'Сутки'],[72,'3 дня'],[168,'Неделя']],chartHours,'chartHours=+this.value;activeXY=\'\';render()')+'</div><div class="seaDots">'+dots+'<span>С ↑</span></div></div><div class="marker"><small>'+e(mark)+'</small><div class="mark">'+xy+'</div><b>'+e(point.fish||'Фарм серебра')+'</b><p>'+e(point.bait||point.note||point.spot||'Подробнее в публикации')+'</p>'+btn('Открыть отчёты · '+records.length,call('openPoint',[x.l,xy]),'link')+'</div></div>'
+ return '<div class="field"><div><div class="line"><small>Координаты из отчётов</small></div><div class="seaDots">'+dots+'<span>С ↑</span></div></div><div class="marker"><small>'+e(mark)+'</small><div class="mark">'+xy+'</div><b>'+e(point.fish||'Фарм серебра')+'</b><p>'+e(point.bait||point.note||point.spot||'Подробнее в публикации')+'</p>'+btn('Открыть отчёты · '+records.length,call('openPoint',[x.l,xy]),'link')+'</div></div>'
 }
-function farms(){
- let by=group(farm.items,r=>r[0]).map(([l,rs])=>{
- let v=rs.map(r=>r[1]),m=median(v);return {l,m,v,net:m-(cost[l]||0),lo:Math.min(...v),hi:Math.max(...v)}
+// Public reports and manual RF4DB hours are two independent datasets.
+function farmTabs(){
+ return '<div class="farm-switch" role="group" aria-label="Источник рейтинга">'+
+   '<button id="farm-posts" aria-pressed="'+(farmMode==='posts')+'" onclick="farmMode=\'posts\';render()">Отчёты игроков</button>'+
+   '<button id="farm-manual" aria-pressed="'+(farmMode==='manual')+'" onclick="farmMode=\'manual\';render()">RF4DB вручную</button></div>'
+}
+function setFarmHours(h){
+ if(!farmPeriods.some(([n])=>n===h))return
+ farmHours=h;save('farmHours',h);render()
+}
+
+function farmResults(posts){
+ const measured=[],unpriced=[],reposts=[],chosen=[],seen=new Set()
+ for(const r of posts){
+   if(!(r.farm||r.earn)||!r.id||seen.has(r.id))continue
+   seen.add(r.id)
+   const a=measurement(r)
+   if(a)measured.push({r,a})
+   else unpriced.push({r})
+ }
+ // Prefer a whole manually reviewed report to an apparent repost. Comparing
+ // amount, time and location is only a hint; keep suspected reposts viewable.
+ measured.sort((x,y)=>Number(!!y.r.verified)-Number(!!x.r.verified)||y.r.t-x.r.t)
+ for(const item of measured){
+   const {r}=item
+   const same=chosen.some(({r:p})=>r.lake===p.lake&&Math.abs(r.t-p.t)<10800&&
+     r.earn.minutes===p.earn.minutes&&r.earn.total===p.earn.total&&
+     ((r.xy&&r.xy===p.xy&&r.exact!==false&&p.exact!==false)||
+      (r.origin&&r.origin===p.origin)||(r.note?.length>=40&&norm(r.note)===norm(p.note))))
+   if(same)reposts.push(item)
+   else chosen.push(item)
+ }
+ const rated=chosen.filter(x=>!x.a.flags.length).sort((a,b)=>b.a.rate-a.a.rate||b.r.t-a.r.t)
+ const limited=chosen.filter(x=>x.a.flags.length).sort((a,b)=>b.r.t-a.r.t)
+ return {rated,limited,reposts,unpriced:unpriced.sort((a,b)=>b.r.t-a.r.t)}
+}
+
+function farmRow({r,a},index){
+ const hasRank=Number.isInteger(index)
+ const photos=reportPhotos(r).length
+ const rig=r.rig||r.fish||''
+ const loc=pointLabel(r)||r.spot||'Точка не указана'
+ const clip=r.clip?'Клипса '+e(r.clip)+' м':'Без данных о клипсе'
+ return '<button class="farm-row" data-id="'+e(r.id)+'" onclick="'+e(call('openFarmReport',r.id))+'">'+
+   '<span class="rank">'+(hasRank?index+1:'·')+'</span>'+
+   '<span class="farm-place"><b>'+e(r.lake)+'</b><small>'+e(loc)+'</small></span>'+
+   '<span class="farm-setup"><b>'+e(r.bait||'Насадка не указана')+'</b><small>'+clip+(rig?' · '+e(rig):'')+'</small></span>'+
+   '<span class="farm-source">'+fmt(r.t)+'<small>'+e(r.src)+(photos?' · '+photos+' фото':'')+'</small></span>'+
+   '<span class="farm-rate">'+(a?'<b>'+a.hourly+'</b><small>'+a.amount+'</small>':'<small>Нет суммы за время</small>')+'</span>'+
+   '<span aria-hidden="true" class="farm-go">›</span>'+
+   (a?.flags.length?'<span class="farm-flags">'+a.flags.join(' · ')+'</span>':'')+'</button>'
+}
+
+function extraReports(title,caption,items){
+ if(!items.length)return ''
+ return '<details class="farm-extra"><summary>'+title+' · '+items.length+'</summary><p>'+caption+'</p>'+
+   items.map(item=>farmRow(item)).join('')+'</details>'
+}
+
+function automaticFarm(){
+ const {rated,limited,reposts,unpriced}=farmResults(recent(D.rows,farmHours))
+ const periods='<div class="farm-switch" role="group" aria-label="Период до даты снимка">'+farmPeriods.map(([h,label])=>
+   '<button data-hours="'+h+'" aria-pressed="'+(farmHours===h)+'" onclick="setFarmHours('+h+')">'+label+'</button>').join('')+'</div>'
+ const sparse=rated.length<3?'<span class="gold">Мало данных. </span>':''
+ const wider=farmPeriods.find(([h])=>h>farmHours&&farmResults(recent(D.rows,h)).rated.length)
+ const none='<div class="empty">За этот период нет сопоставимых результатов.'+
+   '<div class="cmds">'+(wider?btn('Показать '+wider[1],'setFarmHours('+wider[0]+')','primary'):'')+btn('Открыть RF4DB вручную',"farmMode='manual';render()")+'</div></div>'
+ const head='<div class="farm-row farm-heading"><span>№</span><span>Водоём и точка</span><span>Насадка и снасть</span><span>Дата, МСК</span><span>Серебро / ч</span><span></span></div>'
+ return '<section class="box board"><div class="line">'+farmTabs()+periods+'</div>'+
+   '<div class="farm-intro"><h2>Фарм по отчётам</h2><small>В рейтинге: '+rated.length+'</small></div>'+
+   '<p>'+sparse+'В каждой строке один выезд от 60 минут, без вычета твоих расходов. Нажми, чтобы увидеть снасть и фото.</p>'+
+   (rated.length?head+rated.map((item,i)=>farmRow(item,i)).join(''):'')+
+   (rated.length?'':none)+
+   '<p class="farm-caption">Результаты игроков не гарантируют стабильный доход. Период до '+fmt(D.asof)+' МСК.</p>'+
+   extraReports('Вне рейтинга','Короткие сессии, оценки, нижние границы и суммы с кафе. Серебро за час здесь лишь ориентир.',limited)+
+   extraReports('Возможные повторы','Похожие отчёты не учитываются дважды. Их данные и фотографии хранятся отдельно.',reposts)+
+   extraReports('Без суммы или времени','В этих постах не удалось однозначно связать заработок и длительность. Точки и фотографии доступны.',unpriced)+
+   '<div class="line farm-footer">'+btn('Схема точек и график','community()','link')+btn('Все отчёты о фарме','nav(1);hours=farmHours;view="farm";redraw()','link')+'</div></section>'
+}
+
+function manualFarm(){
+ const by=group(farm.items,r=>r[0]).map(([l,rs])=>{
+   const v=rs.map(r=>r[1]),m=median(v)
+   return {l,m,v,net:m-(cost[l]||0),lo:Math.min(...v),hi:Math.max(...v)}
  }).sort((a,b)=>b.net-a.net)
- const rec=by.find(x=>x.v.length>=3)||by[0],x=by.find(x=>x.l===focusLake)||rec
- const a=recent(rows,chartHours).filter(r=>r.lake===x.l),points=recent(rows,72).filter(r=>r.farm)
- const b=group(a.filter(r=>r.xy),r=>r.xy).sort((a,b)=>b[1].filter(r=>r.farm).length-a[1].filter(r=>r.farm).length)[0]
- const hits=recent(rows,72).filter(r=>goals.some(f=>norm(f)===norm(r.fish)&&!done.includes(f))&&r.t>read('seen',0))
- const coord=b?btn(b[0],call('openPoint',[x.l,b[0]]),'coord'):'—'
- let summary='<div class="sidefocus"><span class="over">'+(x===rec&&x.v.length>=3?'Выбор среди водоёмов с 3+ отчётами':'Выбранный водоём')+'</span><h2>'+e(x.l)+'</h2><div class="fig">'+num(x.net)+' <span>серебра / ч</span></div><small>Медиана '+(cost[x.l]?'после расходов':'до расходов')+' · '+x.v.length+' ч</small></div>'
- const fieldView=showPoints?field(x,a):''
- const toggle=btn(fieldView?'График':'Схема точек','showPoints=!showPoints;render()')
- let action='<div class="jump"><span>'+(fieldView?'Координаты из публикаций игроков':('Точка из ленты　'+coord))+'</span><div class="cmds">'+(b?toggle:'')+btn('Разбор уловов',call('breakdown',x.l),'primary')+'</div></div>'
- const scale=Math.max(...by.map(v=>v.hi))
- let ratings='<section class="box board"><div class="line"><h2>Рейтинг водоёмов</h2><div class="cmds">'+btn('Расходы','costs()')+btn('История','farmHistory()')+btn('Вставить рейтинг','importFarm()')+'</div></div>'+
- '<p>'+link(db,'RF4DB')+' · '+fmt(farm.stamp)+' МСК · за '+(farm.period||24)+' ч · '+farm.items.length+' часовых результатов</p>'+
- '<div class="scroll"><div class="comparison"><div class="compare labels"><span>Водоём</span><span>Часов</span><span>От минимума до максимума</span><span>Медиана</span><span>Макс.</span><span>Расход / ч</span><span>Итог / ч</span></div>'+
- by.map(r=>'<button class="compare" aria-pressed="'+(x===r)+'" onclick="'+e(call('selectLake',r.l))+'"><b>'+e(r.l)+'</b><span>'+r.v.length+'</span><span class="scale" title="'+num(r.lo)+' – '+num(r.hi)+'"><i style="left:'+r.lo/scale*100+'%;width:'+(r.hi-r.lo)/scale*100+'%"></i><em style="left:'+r.m/scale*100+'%"></em></span><b>'+num(r.m)+'</b><span>'+num(r.hi)+'</span><span>'+num(cost[r.l]||0)+'</span><b>'+num(r.net)+'</b></button>').join('')+'</div></div>'+
- '<small>Суммы приблизительные. Расходы по умолчанию нулевые. Нажми на водоём для сравнения.</small></section>'
- const focus='<section class="box focus"><div class="splitfocus">'+summary+'<div class="plot">'+(fieldView||lakeChart(a))+'</div></div>'+action+'</section>'
- return (hits.length?'<div class="note">'+btn('Обновления по целям · '+hits.length,'showHits()','link')+'</div>':'')+
- (now()-farm.stamp>86400?'<div class="note">Рейтингу больше суток. Обнови его через «Вставить рейтинг».</div>':'')+
- ratings+focus+hotSpots(points)+box('Фарм в отчётах за 72 часа','<p>Публикации сообщества не входят в расчёт RF4DB. Координаты относятся к сообщениям игроков, а сумма за час — ко всему водоёму.</p>'+list(points,8)+btn('Все отчёты о фарме','nav(1);hours=72;view="farm";redraw()'))
+ const scale=Math.max(1,...by.map(v=>v.hi))
+ return '<section class="box board"><div class="line">'+farmTabs()+'<div class="cmds">'+btn('Расходы','costs()')+btn('История','farmHistory()')+btn('Вставить рейтинг','importFarm()','primary')+'</div></div>'+
+   '<div class="farm-intro"><h2>Рейтинг водоёмов</h2></div><p>'+link(db,'RF4DB')+' · '+fmt(farm.stamp)+' МСК · за '+(farm.period||24)+' ч · '+farm.items.length+' часовых результатов'+(farm.builtin?' · встроенный пример':' · ручной импорт')+'</p>'+
+   (now()-farm.stamp>86400?'<div class="note">Рейтингу больше суток. Для обновления выбери «Вставить рейтинг».</div>':'')+
+   '<div class="scroll"><div class="comparison"><div class="compare labels"><span>Водоём</span><span>Часов</span><span>От минимума до максимума</span><span>Медиана</span><span>Макс.</span><span>Расход / ч</span><span>Итог / ч</span></div>'+
+   by.map(r=>'<button class="compare" onclick="'+e(call('breakdown',r.l))+'"><b>'+e(r.l)+(r.v.length<3?'<small>Мало данных</small>':'')+'</b><span>'+r.v.length+'</span><span class="scale" title="'+num(r.lo)+' – '+num(r.hi)+'"><i style="left:'+r.lo/scale*100+'%;width:'+(r.hi-r.lo)/scale*100+'%"></i><em style="left:'+r.m/scale*100+'%"></em></span><b>'+num(r.m)+'</b><span>'+num(r.hi)+'</span><span>'+num(cost[r.l]||0)+'</span><b>'+num(r.net)+'</b></button>').join('')+'</div></div>'+
+   '<small>Нажми на водоём для разбора отдельных часов. Итог за час — медиана минус твои расходы. Ручной снимок не обновляется автоматически и не связан с точками или фото игроков.</small></section>'
 }
-function openPoint([l,xy]){show('<h2>'+e(l)+' · '+e(xy)+'</h2>'+list(rows.filter(r=>r.xy===xy&&r.lake===l)))}
+
+function farms(){
+ const hits=recent(rows,72).filter(r=>goals.some(f=>norm(f)===norm(r.fish)&&!done.includes(f))&&r.t>read('seen',0))
+ return (hits.length?'<div class="note">'+btn('Обновления по целям · '+hits.length,'showHits()','link')+'</div>':'')+
+   (farmMode==='manual'?manualFarm():automaticFarm())
+}
+function community(){
+ const waters=unique(recent(rows,168).map(r=>r.lake)).sort((a,b)=>a.localeCompare(b,'ru'))
+ if(!waters.length){show('<h2>Нет публикаций за неделю до даты снимка</h2>');return}
+ if(!waters.includes(focusLake))focusLake=waters[0]
+ const a=recent(rows,chartHours).filter(r=>r.lake===focusLake)
+ show('<h2>Схема точек и график</h2><div class="tools">'+pick(waters.map(l=>[l,l]),focusLake,'selectLake(this.value)')+'</div>'+
+   '<p>Здесь все публикации на водоёме, а не только отчёты о фарме. Частота публикаций не равна частоте поклёвок.</p>'+
+   lakeChart(a)+(field({l:focusLake},a.filter(r=>r.exact!==false))||'<p>Нет точных координат за выбранный период.</p>'))
+}
+function openPoint([l,xy]){show('<h2>'+e(l)+' · '+e(xy)+'</h2>'+btn('К схеме точек','community()','link')+list(recent(rows,chartHours).filter(r=>r.xy===xy&&r.lake===l&&r.exact!==false)))}
 function about(){
- show('<h2>Источники и обновления</h2><p>Архив содержит '+D.rows.length+' записей. Объединено возможных повторов — '+duplicates+'. Время по Москве.</p>'+
- table(['Источник','В базе','Загрузка'],Object.entries(D.sources).map(([k,t])=>[link(links[k],k),({'Перчик':D.rows.filter(r=>r.src==='Перчик').length+' отчётов','RF4MAP':D.rows.filter(r=>r.src==='RF4MAP').length+' отчётов','Рекорды':D.stats.length+' строк','ФармТроф':D.w.length+' вида','Море':D.zones.length+' ориентиров','Наживки':Object.keys(D.book).length+' вида','Точки':'Детали отчётов'})[k],fmt(t)]))+
- '<p>«Обновить» запрашивает расширенную подборку с паузой в пять минут между загрузками источника. Автообновление работает только при открытой программе. При ошибках остаются последние данные.</p><p>Рейтинг серебра загружается вручную из '+link(db,'RF4DB')+'. Медиана считается по отдельным часам. Рыночная оценка имеет погрешность и не учитывает твои расходы. При трёх и более отчётах сравнение по умолчанию отдаёт приоритет таким водоёмам.</p>'+
- '<p>Количество постов зависит от активности сообщества. История неполная. Изменение доли постов не равно изменению вероятности поклёвки.</p><h3>Профиль OxyGen1um · 40 уровень</h3><p>'+gear(sea)+' '+gear('Медное')+' '+gear('Ахтуба')+'</p><p>'+link('https://rf4game.ru/records/','Рекорды')+' · '+link('https://rf4game.ru/news/','Новости')+' · '+link('https://rf4game.ru/rules/','Правила')+'</p><p>Независимый помощник без официального одобрения. Не использует игровой клиент, экран или управление.</p>')
+ const totals={'Рекорды':D.stats.length+' строк','ФармТроф':D.w.length+' вида','Море':D.zones.length+' ориентиров','Наживки':Object.keys(D.book).length+' вида','Точки':'Детали отчётов'}
+ const sources=Object.entries(D.sources).map(([k,t])=>{
+   const url=links[k]||(k.startsWith('RF4MAP · ')?links['RF4MAP · TG']:'')
+   const n=D.rows.filter(r=>r.src===k).length
+   return [url?link(url,k):e(k),totals[k]||(n?n+' отчётов':'Поиск по ленте'),fmt(t)]
+ })
+ show('<h2>Источники и обновления</h2><p>В архиве '+D.rows.length+' записей. Возможных повторов в сводке: '+duplicates+'. Время по Москве.</p>'+
+ table(['Источник','В базе','Загрузка'],sources)+
+ '<p>В приложении отчёты обновляются при запуске и каждые 30 минут. «Обновить» запрашивает расширенную подборку. Если источник недоступен, остаётся последняя копия.</p>'+
+ '<p>«Фарм» сравнивает отдельные отчёты: сумма за сессию × 60 / длительность в минутах. Основание суммы указано в карточке. Вероятные повторы, короткие сессии, оценки, нижние границы и суммы с кафе показаны отдельно. Периоды отсчитываются от снимка.</p>'+
+ '<p>Ручной рейтинг '+link(db,'RF4DB')+' рассчитывается отдельно по медиане часовых результатов. Из него вычитаются твои расходы.</p>'+
+ '<p>Число публикаций зависит от активности сообщества. История неполная. Изменение доли постов не равно изменению вероятности поклёвки.</p><h3>Мои снасти</h3><p>'+gear(sea)+' '+gear('Медное')+' '+gear('Ахтуба')+'</p><p>'+link('https://rf4game.ru/records/','Рекорды')+' · '+link('https://rf4game.ru/news/','Новости')+' · '+link('https://rf4game.ru/rules/','Правила')+'</p><p>Независимый помощник без официального одобрения. Не использует игровой клиент, экран или управление.</p>')
 }
 function sync(){tell('sync')}
 let waiting=false
 function install(raw){
  try{
-   if(raw){let incoming=JSON.parse(raw);if(!incoming.rows?.length||!incoming.book)throw Error();D=incoming;dedupe()}
-   if(tab!==5)redraw()
+   if(raw){
+     const incoming=JSON.parse(raw)
+     if(!Array.isArray(incoming.rows)||!incoming.rows.length||!incoming.book||!incoming.sources||
+        !Number.isFinite(incoming.asof)||!Array.isArray(incoming.errors)||
+        !['w','stats','sea','zones'].every(k=>Array.isArray(incoming[k])))throw Error()
+     const prev=D
+     try{D=incoming;dedupe();refreshFailed=false;if(tab!==5)redraw()}
+     catch(err){D=prev;dedupe();throw err}
+   }else if(tab!==5)redraw()
    $('sync').disabled=false
    $('sync').textContent='Обновить'
-   $('status').textContent=D.errors.length?'Часть данных из архива':'Загружено отчётов · '+num(D.rows.length)
+   $('status').textContent=D.refresh?.farmSources?.length===0?'Открыт архив':
+     D.errors.length?'Часть данных из архива':'В снимке отчётов · '+num(D.rows.length)
  }catch{failed()}
 }
-function failed(){$('sync').disabled=false;$('sync').textContent='Повторить';$('status').textContent='Открыт архив'}
+function failed(){
+ refreshFailed=true
+ $('sync').disabled=false;$('sync').textContent='Повторить';$('status').textContent='Открыт архив'
+ $('alerts').innerHTML=refreshWarning()
+}
 redraw()
 if(bridge){
  bridge.addEventListener('message',ev=>{

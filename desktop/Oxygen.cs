@@ -16,7 +16,7 @@ class Oxygen : Form {
     readonly WebView2 web=new WebView2();
     readonly bool test;
     bool running;
-    readonly Timer timer=new Timer { Interval=1500000 };
+    readonly Timer timer=new Timer { Interval=1800000 };
     readonly string testRoot=Path.Combine(Path.GetTempPath(),"OxyTest-"+Guid.NewGuid().ToString("N"));
     public Oxygen(bool testing){
         test=testing;
@@ -113,7 +113,10 @@ class Oxygen : Form {
                 throw new Exception("Black Gold farm screen missing");
             using(var f=File.Create(Path.Combine(folder,"Oxygen-Black-Gold.png")))
                 await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,f);
-            Log(await web.ExecuteScriptAsync("Array.from({length:6},(_,i)=>{nav(i);return document.querySelector('#screen').innerText.length})"));
+            if(await web.ExecuteScriptAsync("(() => {const row=document.querySelector('.farm-row[data-id=p119801]'); if(!row)return false; row.click(); const detail=document.querySelector('#modal .farm-report'); const ok=!!detail&&detail.innerText.includes('56:50')&&detail.innerText.includes('Zenith Etalon Mugga'); document.querySelector('#modal').close(); return ok;})()")!="true")
+                throw new Exception("The farm row did not open its original report");
+            if(await web.ExecuteScriptAsync("Array.from({length:6},(_,i)=>{nav(i);return document.querySelector('#screen').innerText.trim().length>0}).every(Boolean)")!="true")
+                throw new Exception("One or more screens did not render");
         }catch(Exception ex){Log(ex.ToString());Environment.ExitCode=2;}
         Close();
     }

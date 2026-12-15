@@ -1,0 +1,46 @@
+name: Oxygen Windows preview
+on:
+  push:
+    branches: ['oxygen/farm-first']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - name: Test report parsing and offline farm UI
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p 'test_*.py' -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/farm-ui.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build and verify Windows x64 package through WebView2
+        shell: powershell
+        run: |
+          python -m venv .venv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          try {
+            .\build.ps1
+            Move-Item Oxygen-Desktop-Windows-x64.zip Oxygen-Farm-Preview-Windows-x64.zip
+          } finally {
+            $log = Join-Path $env:LOCALAPPDATA 'Oxygen Desktop\test.log'
+            if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 30 }
+          }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: Oxygen-Farm-Preview-Windows-x64
+          path: Oxygen-Farm-Preview-Windows-x64.zip
+          compression-level: 0
+          if-no-files-found: error

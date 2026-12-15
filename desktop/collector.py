@@ -5,16 +5,31 @@ from concurrent.futures import ThreadPoolExecutor
 import oxygen as core
 from urllib.parse import quote
 from urllib.request import build_opener, HTTPRedirectHandler, Request
-from fishing import images,album,posts,enrich
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from threading import Lock
+from fishing import images,album,posts,enrich,apply_verified
 base=Path(__file__).resolve().parent
 cache=base.parent/'.probe'
 initial='--initial' in sys.argv
 deep=initial or '--deep' in sys.argv
+blocked_hosts=set()
+request_lock=Lock()
 
 def get(url,key):
     if initial:return (cache/key).read_text('utf8')
+    host=urlsplit(url).hostname
+    with request_lock:
+        if host in blocked_hosts:raise RuntimeError('Источник ограничил доступ на этом цикле')
     time.sleep(1.05)
-    return core.get(url)
+    with request_lock:
+        if host in blocked_hosts:raise RuntimeError('Источник ограничил доступ на этом цикле')
+    try:return core.get(url)
+    except HTTPError as exc:
+        # Do not keep probing other paths when a host rejects public access.
+        if exc.code in (401,403,429):
+            with request_lock:blocked_hosts.add(host)
+        raise
 
 def detail(s,example):
     raw=core.stream(s)
@@ -24,9 +39,9 @@ def detail(s,example):
         note=(p.get('notes') or '')[:480]
         if not fish and not note:continue
         x,y=p.get('positionX'),p.get('positionY')
-        xy=f'{round(x)}:{round(y)}' if x is not None and y is not None else example['xy']
+        xy=f'{round(x)}:{round(y)}' if x is not None and y is not None else ''
         yield dict(id='m'+str(p['id']),url=example['url'],src='RF4MAP',lake=example['lake'],
-          xy=xy,spot=example['spot'],clip=p.get('clip') or '',fish=fish,t=core.stamp(p['createdAt']),
+          xy=xy,spot='',clip=p.get('clip') or '',fish=fish,t=core.stamp(p['createdAt']),
           bait=(p.get('bait') or {}).get('name',''),note=note,photos=images(p.get('imageUrls') or []),
           exact=x is not None and y is not None,
           origin=p.get('sourceUrl') if re.fullmatch(r'https://vk\.com/wall-?\d+_\d+',p.get('sourceUrl') or '') else '',
@@ -185,16 +200,22 @@ def sea():
 
 def collect(d):
     now=int(time.time())
+    blocked_hosts.clear()
     status=d.setdefault('sources',{})
     old={r['id']:r for r in d['rows']}
     errors=[]
+    farm_feeds_ok=set()
     def merge(rows):
         for r in rows:
             if now-32*86400<r['t']<=now+120:
                 if r['id'] in old:
                     prev=old[r['id']]
                     if prev.get('exact') and not r.get('exact'):continue
-                    if prev.get('verified'):r['verified']=prev['verified']
+                    if prev.get('verified'):
+                        r['verified']=prev['verified']
+                        # Photo numbers in the annotation refer to the checked
+                        # album, not to the current source's ordering.
+                        if prev.get('photos'):r['photos']=prev['photos']
                     if r['src']=='Перчик' and len(prev['note'])>len(r['note']):r['note']=prev['note']
                     if not r.get('photos') and prev.get('photos'):r['photos']=prev['photos']
                 old[r['id']]=r
@@ -214,15 +235,17 @@ def collect(d):
             try:
                 result=fn()
                 if isinstance(result,dict):d.update(result)
-                else:merge(result)
+                else:
+                    merge(result)
+                    farm_feeds_ok.add(key)
                 status[key]=now
             except Exception as exc:
                 errors.append(key)
                 if sys.stdout:print(key,str(exc)[:100])
         for key,part in future.result():
-            if part:merge(part);status[key]=now
+            if part:merge(part);status[key]=now;farm_feeds_ok.add(key)
             else:errors.append(key)
-    if 'RF4MAP' not in errors:
+    if 'RF4MAP' in farm_feeds_ok:
         seen=set()
         count=0
         for r in sorted(old.values(),key=lambda x:(bool(x.get('exact')),-x['t'])):
@@ -239,14 +262,18 @@ def collect(d):
                 if 'Точки' not in errors:errors.append('Точки')
                 if len(seen)-count>=3:break
             if len(seen)>=(25 if deep else 5):break
-        if count:status['Точки']=now
+        if count:
+            status['Точки']=now
+            farm_feeds_ok.add('Точки')
     d['rows']=sorted([r for r in old.values() if r['src'] in errors or r['t']>now-32*86400],key=lambda r:-r['t'])
     for r in d['rows']:
-        enrich(r)
-        r.update(r.get('verified',{}))
-    d['asof']=max(t for k,t in status.items() if k.startswith(('RF4MAP','Перчик','Все точки')))
+        apply_verified(enrich(r))
+    # A refreshed reference catalog does not make old farm posts fresh.
+    if farm_feeds_ok:
+        d['asof']=max(d.get('asof',0),max(status[name] for name in farm_feeds_ok))
+    d['refresh']={'attemptedAt':now,'farmSources':sorted(farm_feeds_ok)}
     d['version']=2
-    if not initial:cache_photos(d)
+    if not initial and farm_feeds_ok:cache_photos(d)
     d['errors']=errors
     return d
 

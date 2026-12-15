@@ -22,8 +22,9 @@ const lakes=unique(D.w.flatMap(r=>r[3]).concat(D.rows.map(x=>x.lake))).sort((a,b
 let rows=[],duplicates=0
 function dedupe(){rows=[];duplicates=0
 for(const x of D.rows){
- let twin=rows.find(y=>x.src!==y.src&&y.t-x.t<10800&&x.lake===y.lake&&((x.fish&&norm(x.fish)===norm(y.fish))||(!x.fish&&!y.fish&&x.farm&&y.farm))&&((x.xy&&x.xy===y.xy)||(!x.xy||!y.xy)&&y.t-x.t<300&&x.fish))
- if(twin){duplicates++;twin.more=x.url;twin.farm||=x.farm;for(let k of ['bait','clip','spot','xy','note'])twin[k]||=x[k]}else rows.push({...x})
+ let twin=rows.find(y=>x.src!==y.src&&Math.abs(y.t-x.t)<10800&&x.lake===y.lake&&((x.fish&&norm(x.fish)===norm(y.fish))||(!x.fish&&!y.fish&&x.farm&&y.farm))&&((x.xy&&x.xy===y.xy)||(!x.xy||!y.xy)&&Math.abs(y.t-x.t)<300&&x.fish))
+ // A possible repost may affect counts, never fields on the retained post.
+ if(twin)duplicates++;else rows.push({...x})
 }
 }
 dedupe()
@@ -42,20 +43,20 @@ let farm=read('farm',dbDefault),cost=read('cost',{}),goals=read('goals',[]),done
 function nav(i){tab=i;lake=q='';farmOnly=false;view='reports';sourceOnly='';redraw();window.scrollTo(0,0)}
 const search=()=>'<input type="search" placeholder="Рыба, наживка, координаты…" value="'+e(q)+'" oninput="q=this.value;render()">'
 const waters=()=>pick([['','Все водоёмы'],...lakes.map(x=>[x,x])],lake,'lake=this.value;render()')
-const periods=()=>pick([6,12,24,48,72,168,336,768].map(x=>[x,x>=168?(x/24+' дн.'):x+' ч']),hours,'hours=+this.value;render()')
+const periods=()=>pick([6,12,24,48,72,168,336,720,768].map(x=>[x,x>=168?(x/24+' дн.'):x+' ч']),hours,'hours=+this.value;render()')
 function redraw(){
  $('menu').innerHTML=tabs.map((x,i)=>'<button class="'+(tab===i?'active':'')+'" onclick="nav('+i+')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="'+icons[i]+'"/></svg>'+x+'</button>').join('')
  $('title').textContent=titles[tab]; $('cap').textContent='Отчёты на '+fmt(D.asof)+' МСК'
  $('update').textContent='Об источниках'
- $('alerts').innerHTML=(now()-D.asof>21600||D.errors.length)?'<div class="note">'+(D.errors.length?'Не обновились полностью — '+e(D.errors.join(', '))+'. ':'')+'Периоды считаются от снимка. Нажми «Обновить».</div>':''
+ $('alerts').innerHTML=refreshWarning()
  $('filters').innerHTML='<div class="tools">'+([1,2,3].includes(tab)?search()+waters():'')+([1,2].includes(tab)?periods():'')+
- (tab===1?pick([['reports','Отчёты'],['farm','Точки фарма'],['stats','Рекорды за сутки'],['book','Справочник наживок']],view,'view=this.value;redraw()')+(view==='farm'||view==='reports'?pick([['','Все источники'],['RF4MAP','RF4MAP'],['Перчик','Перчик']],sourceOnly,'sourceOnly=this.value;render()'):''):tab===2?pick([['lake','Водоёмы'],['fish','Рыбы'],['point','Точки'],['bait','Наживки']],mode,'mode=this.value;render()'):tab===3?btn(rareOnly?'Все виды':'Мои цели','rareOnly=!rareOnly;redraw()',rareOnly?'active':''):'')+'</div>'
+ (tab===1?pick([['reports','Отчёты'],['farm','Точки фарма'],['stats','Рекорды за сутки'],['book','Справочник наживок']],view,'view=this.value;redraw()')+(view==='farm'||view==='reports'?pick([['','Все источники'],...unique(D.rows.map(x=>x.src)).map(s=>[s,s])],sourceOnly,'sourceOnly=this.value;render()'):''):tab===2?pick([['lake','Водоёмы'],['fish','Рыбы'],['point','Точки'],['bait','Наживки']],mode,'mode=this.value;render()'):tab===3?btn(rareOnly?'Все виды':'Мои цели','rareOnly=!rareOnly;redraw()',rareOnly?'active':''):'')+'</div>'
  render()
 }
 function render(){$('screen').innerHTML=[farms,summary,trends,rares,marine,contest][tab]()}
 const recent=(a,h=hours)=>a.filter(r=>r.t>D.asof-h*3600&&r.t<=D.asof)
 const match=r=>(!lake||r.lake===lake)&&norm([r.fish,r.xy,r.spot,r.lake,r.bait,r.note].join(' ')).includes(norm(q))
-const list=(a,n=60)=>a.length?a.slice(0,n).map(x=>'<div class="item"><div class="line"><b>'+e(x.fish||'Отчёт о фарме')+'</b><small>'+fmt(x.t)+'　'+link(x.url,x.src)+(x.more?' '+link(x.more,'дубль'):'')+'</small></div><div>'+e(x.lake)+'　<span class="up">'+e(x.xy)+'</span> '+e(x.spot)+(x.clip?' · клипса '+e(x.clip)+' м':'')+'</div>'+(x.bait?'<span class="pill gold">'+e(x.bait)+'</span>':'')+(x.note?'<p>'+e(x.note)+'</p>':'')+'</div>').join(''):empty
+const list=(a,n=60)=>a.length?a.slice(0,n).map(x=>'<div class="item"><div class="line"><b>'+e(x.fish||'Отчёт о фарме')+'</b><small>'+fmt(x.t)+'　'+reportLinks(x)+'</small></div><div>'+e(x.lake)+'　<span class="up">'+e(pointLabel(x))+'</span> '+e(x.spot)+(x.clip?' · клипса '+e(x.clip)+' м':'')+'</div>'+(x.bait?'<span class="pill gold">'+e(x.bait)+'</span>':'')+(x.note?'<p>'+e(x.note)+'</p>':'')+btn('Подробнее',call('openFarmReport',x.id),'link')+'</div>').join(''):empty
 const bar=p=>'<div class="bar"><i style="width:'+Math.min(100,p)+'%"></i></div>'
 function ranking(a,fn,n=6){
  let g=group(a,fn).slice(0,n)
@@ -123,7 +124,7 @@ function showHits(){
 }
 function breakdown(l){
  let text=farm.items.map(([n,v,note],i)=>n===l?'<div class="item"><b class="gold">≈ '+num(v)+' / ч</b>　'+(farm.builtin?link(db+'/'+(i+1)+'?period=24h&snapshot=2dba687e-86a3-4740-b63b-722315f6f4e2','Состав улова'):'')+'<p>'+e(note)+'</p></div>':'').join('')
- show('<h2>'+e(l)+'</h2><p>'+gear(l)+'</p>'+text+'<h3>Отдельные отчёты сообщества за 72 ч</h3>'+list(recent(rows,72).filter(r=>r.lake===l),4)+btn('Все точки водоёма','modal.close();'+call('explore',l)))
+ show('<h2>'+e(l)+'</h2><p>RF4DB · '+fmt(farm.stamp)+' МСК. Каждый час показан отдельно, без привязки к точкам из других публикаций.</p>'+text)
 }
 function costs(){
  show('<h2>Расходы в серебре за час</h2><p>Учти наживку, износ, аренду и долю стоимости поездки. Пустое поле считается нулём.</p>'+group(farm.items,r=>r[0]).map(([l],i)=>'<div class="item line">'+e(l)+'<input type="number" min="0" max="100000" id="c'+i+'" value="'+(cost[l]||'')+'"></div>').join('')+btn('Применить','applyCost()','primary'))

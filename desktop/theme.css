@@ -63,3 +63,91 @@ aside{width:192px;padding:20px 12px}main{margin-left:192px;padding:20px 16px}
 @media(max-width:1050px){.field{grid-template-columns:1fr 1fr;gap:12px}.field .line small{display:none}}
 @media(max-width:820px){.field{grid-template-columns:1fr}}
 summary{color:var(--mint);cursor:pointer;padding:4px 0}details{margin-top:4px}
+
+/* Farm reports share the warm desktop palette. Each row opens just one post. */
+.farm-switch{display:inline-flex;gap:3px;padding:3px;max-width:100%;border-radius:10px;background:var(--bg);border:1px solid var(--line);flex-wrap:wrap}
+.farm-switch button{border:0;background:transparent;color:var(--dim);padding:6px 12px;border-radius:6px}
+.farm-switch button:hover{color:var(--ink)}
+.farm-switch [aria-pressed=true]{background:var(--soft);color:var(--mint);box-shadow:0 1px 3px #0005;font-weight:600}
+.farm-intro{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-top:24px}
+.farm-intro h2{margin-bottom:0;font:400 25px/1.16 Georgia,serif}
+.farm-intro+p{margin:6px 0 16px}
+.farm-row{width:100%;display:grid;grid-template-columns:24px minmax(0,1.08fr) minmax(0,1.45fr) minmax(98px,.9fr) minmax(128px,.85fr) 12px;gap:4px 14px;align-items:center;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:14px 8px;font-size:14px}
+.farm-row:focus-visible{outline-offset:-2px}
+.farm-row:hover{background:#ffffff06;border-bottom-color:var(--line)}
+.farm-row b,.farm-row small{display:block;overflow-wrap:anywhere}
+.farm-row small{margin-top:3px;line-height:1.4}
+.farm-row .rank{color:var(--dim);font-size:13px;font-weight:500}
+.farm-heading{margin-top:10px;font-size:12px;color:var(--dim);padding:8px}
+.farm-heading:hover{background:none}.farm-heading>:nth-last-child(2){text-align:right}
+.farm-rate{text-align:right}
+.farm-rate b{font-size:19px;font-weight:500;color:var(--mint);line-height:1.2}
+.farm-setup b,.farm-source{font-size:13px;font-weight:400}
+.farm-place b{font-size:15px}
+.farm-place small{color:var(--mint)}
+.farm-go{color:var(--dim);font-size:22px;line-height:1;text-align:right}
+.farm-row:hover .farm-go{color:var(--mint)}
+.farm-flags{grid-column:2/-1;color:var(--mint);font-size:12px}
+.farm-extra{border-top:1px solid var(--line);margin:0;padding:8px 0}
+.farm-extra summary{font-size:13px}
+.farm-extra[open] summary{font-weight:600}
+.farm-extra[open]{margin-bottom:4px}
+.farm-extra .farm-rate b{color:var(--ink);font-size:16px}
+.farm-extra>.farm-row:last-child{border-bottom:0}
+.farm-footer{padding-top:14px;border-top:1px solid var(--line)}
+.board .empty .cmds{margin-top:14px;justify-content:center}
+.board .farm-caption{font-size:12px;margin:12px 0 20px}
+dialog:has(.farm-report){width:min(1080px,96%);max-width:96vw;max-height:94vh}
+.farm-report{overflow-wrap:anywhere}
+.farm-report h2{margin:0 48px 6px 0;font:400 28px Georgia,serif}
+.farm-report>p{margin:0 0 20px;font-size:13px}
+.farm-report>small{margin-top:16px}
+.report-columns{display:grid;grid-template-columns:minmax(285px,2fr) minmax(0,3fr);gap:24px;align-items:start}
+.report-amount{margin:0 0 12px;padding:12px 16px;border-radius:9px;background:var(--soft);color:var(--mint)}
+.report-amount strong{font-size:21px;font-weight:500}
+.report-amount b{font-size:12px;font-weight:500}
+.farm-report dl{display:grid;grid-template-columns:37% 1fr;margin:0;font-size:13px}
+.farm-report dt,.farm-report dd{margin:0;padding:6px 0;border-bottom:1px solid var(--line)}
+.farm-report dt{color:var(--dim);padding-right:10px}
+.report-note{margin-top:14px;border-top:1px solid var(--line)}
+.report-note h3{margin:12px 0 4px;font-size:14px}
+.report-note p{color:var(--ink);margin:4px 0;white-space:pre-line}
+.no-photo{padding:24px;background:var(--soft);border-radius:9px;text-align:center}
+.album-photo{width:100%;border:1px solid var(--line);padding:0;display:grid;place-items:center;overflow:hidden;background:var(--bg);cursor:zoom-in}
+.album-photo img{width:100%;height:clamp(170px,41vh,494px);object-fit:contain}
+.album-photo:not(.expired) span{display:none}
+.album-photo.expired span{display:grid;place-items:center;min-height:180px;padding:16px;color:var(--dim)}
+.album-photo.expired{cursor:default;opacity:1}
+.album-photo.expired+.line small{display:none}
+.report-columns:has(.album-photo[aria-pressed=true]){grid-template-columns:1fr}
+.report-columns:has(.album-photo[aria-pressed=true]) .album{grid-row:1}
+.album-photo[aria-pressed=true]{cursor:zoom-out;overflow:auto;max-height:72vh;justify-items:start}
+.album-photo[aria-pressed=true] img{width:auto;min-width:100%;height:auto;max-width:none}
+.album>.line{margin:8px 0;gap:4px;font-size:13px}
+.album-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(74px,1fr));gap:7px}
+.album-thumb{padding:4px;background:var(--bg);font-size:11px;color:var(--dim);overflow:hidden}
+.album-thumb[aria-pressed=true]{border-color:var(--mint);color:var(--mint)}
+.album-thumb img{width:100%;height:48px;object-fit:cover;border-radius:4px}
+.album-thumb span{display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;margin-top:2px}
+.album-thumb.expired::before{content:'Нет фото';display:grid;place-items:center;height:48px;font-size:10px}
+@media(max-width:1100px){
+ .farm-row{grid-template-columns:16px minmax(0,1fr) minmax(0,1fr) 96px 120px 10px;gap:4px 10px;padding:12px 4px}
+ .farm-row b:not(.farm-rate b){font-size:13px}
+ .farm-rate b{font-size:17px}
+ .farm-switch button{padding:6px 9px}
+}
+@media(max-width:760px){
+ .report-columns{grid-template-columns:1fr;gap:16px}
+ .farm-report h2{font-size:23px}
+ .farm-row{grid-template-columns:15px minmax(0,1fr) 114px;gap:6px 8px}
+ .farm-heading,.farm-go{display:none}
+ .farm-rate{grid-row:1;grid-column:3}
+ .farm-place{grid-row:1;grid-column:2}
+ .farm-setup{grid-row:2;grid-column:2/-1}
+ .farm-source{grid-row:3;grid-column:2/-1;color:var(--dim);display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:12px}
+ .farm-source small{margin:0}
+ .farm-row .rank{align-self:start;margin-top:2px}
+ .farm-intro{gap:4px 10px}
+ .farm-report dl{grid-template-columns:39% 1fr}
+ .farm-switch button{padding:6px 8px;font-size:12px}
+}

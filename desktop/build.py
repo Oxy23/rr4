@@ -13,10 +13,12 @@ for src in [wv/'lib/net462/Microsoft.Web.WebView2.WinForms.dll',wv/'lib/net462/M
     elif not (out/src.name).is_file():
         raise FileNotFoundError(f'Restore {out/src.name} from Git or unpack Microsoft.Web.WebView2 1.0.2903.40 into {wv}')
 shutil.copyfile(base/'snapshot.json',app/'snapshot.json')
+shutil.copyfile(base/'guide.txt',out/'Справка.txt')
+shutil.copyfile(base/'sources.txt',out/'Источники.txt')
 s=(root/'app.html').read_text('utf8')
 s=s.replace('OXYGEN','Oxygen').replace('РУССКАЯ РЫБАЛКА 4','Desktop').replace('stroke="#62e6c6"','stroke="currentColor"').replace('Ур. 40　 /　Снасти и данные ↗','Ур. 40 · Мои снасти')
 s=s.replace("img-src data:;", "img-src data: https://albums.oxygen.example https://*.telesco.pe https://*.telegram-cdn.org https://*.vkuserphoto.ru https://*.userapi.com;")
-s=s.replace('<footer>',"""<footer><button id="guideButton" onclick="help()">Как пользоваться</button><small>Автообновление каждые 25 мин</small><small id="status" aria-live="polite"></small>""")
+s=s.replace('<footer>',"""<footer><button id="guideButton" onclick="help()">Как пользоваться</button><small>Автообновление каждые 30 мин</small><small id="status" aria-live="polite"></small>""")
 s=s.replace('<small id="cap"></small><h1 id="title"></h1>','<h1 id="title"></h1><small id="cap"></small>').replace('<button onclick="about()" id="update"></button>','<div class="cmds"><button onclick="about()" id="update"></button><button onclick="sync()" id="sync">Обновить</button></div>')
 guide=(base/'guide.txt').read_text('utf8').strip()
 details=(base/'sources.txt').read_text('utf8').strip()

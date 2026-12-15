@@ -1,0 +1,138 @@
+// Run from the repository root: node tests/farm-ui.cjs
+// No browser, network requests, additional dependencies, or user profile.
+'use strict'
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const vm = require('node:vm')
+const asset = file => fs.readFileSync(path.join(__dirname, '..', 'desktop', file), 'utf8')
+const seed = JSON.parse(asset('snapshot.json'))
+const nodes = Object.create(null)
+const get = id => nodes[id] ??= {innerHTML:'',textContent:'',showModal(){},close(){}}
+get('data').textContent = JSON.stringify(seed)
+const settings = new Map([
+  ['oxy.cost','{"Медное":15}'],
+  ['oxy.goals','["Жерех"]'],
+  ['oxy.snapshots','[{"stamp":123,"items":[["Медное",700,"Свой улов"]]}]']
+])
+const messages = []
+let receive
+const webview = {
+  addEventListener(type, cb){if(type==='message')receive=data=>cb({data})},
+  postMessage(value){messages.push(value)}
+}
+const ctx = vm.createContext({
+  window:{chrome:{webview},scrollTo(){}}, document:{getElementById:get}, modal:get('modal'),
+  setInterval(){}, localStorage:{getItem:k=>settings.get(k),setItem:(k,v)=>settings.set(k,v)}
+})
+const run = code => vm.runInContext(code, ctx)
+const screen = () => get('screen').innerHTML
+const details = () => get('inside').innerHTML
+run(asset('core.js')+'\n'+asset('shell.js'))
+receive('seed')
+assert.deepEqual(messages,['load','done','auto'])
+assert.match(screen(), /class="box board"/)
+assert.match(screen(), /id="farm-posts" aria-pressed="true"/)
+for (let i=0;i<6;i++) {
+  run('nav('+i+')')
+  assert.ok(screen().length>100)
+}
+run('nav(0);about()')
+assert.doesNotMatch(details(), /undefined|href=""/)
+run('community()')
+assert.match(details(), /Схема точек и график/)
+const seedRate = seed.rows.find(p=>p.earn && p.verified)
+if (seedRate) {
+  ctx.requested = seedRate.id
+  run('openFarmReport(requested)')
+  assert.ok(details().includes(seedRate.id))
+  assert.ok(details().includes(seedRate.earn.basis))
+}
+
+// Two similar posts, none of their fields should travel between them.
+const t = Math.floor(Date.now()/1000)
+const a = {id:'p10',url:'https://t.me/rr4pepper/10',src:'Перчик',farm:true,lake:'Медное',
+  xy:'11:22',fish:'Карп',bait:'',spot:'',clip:'',t,note:'Первая публикация <script>',
+  earn:{total:1501,minutes:120,basis:'Рынок на фото 2'},verified:{main:1},
+  main:1,labels:{1:'Сборка'},photos:['https://bad.example/x','https://cdn4.telesco.pe/img.jpg']}
+const b = {...a,id:'g20',url:'https://t.me/rf4map/20',src:'RF4MAP · TG',t:t-90,
+  clip:'22',bait:'Чужая насадка',rig:'Чужой монтаж',note:'Вторая публикация',verified:undefined,
+  photos:['https://cdn4.telesco.pe/other.jpg'],main:0,labels:{}}
+const price = (id,minutes,total,extras={})=>({...a,id,xy:id,t:t-300,
+  earn:{minutes,total,...extras},verified:undefined,labels:{},photos:[]})
+const payload = {...seed,asof:t,errors:[],albums:['p10-1.jpg'],rows:[
+  a,b, price('p12',60,651),price('p13',40,850,{includesCafe:true}),
+  price('p14',60,930,{lower:true}),price('p15',60,820,{approx:true}),
+  price('p16',0,800),{...price('p17',60,850),t:t-172800},
+  {...price('p18',60,890),t:t+2000}
+]}
+const inject = data=>receive('data'+JSON.stringify(data))
+inject(payload)
+run('setFarmHours(24)')
+assert.equal(settings.get('oxy.farmHours'),'24')
+assert.equal(run('rows.find(p=>p.id==="p10").bait'),'')
+assert.equal(run('rows.find(p=>p.id==="p10").clip'),'')
+assert.equal(run('farmResults(recent(D.rows,24)).rated.map(v=>v.r.id).join()'),'p10,p12')
+assert.equal(run('farmResults(recent(D.rows,24)).reposts.map(v=>v.r.id).join()'),'g20')
+assert.equal(run('farmResults(recent(D.rows,24)).limited.length'),3)
+assert.equal(run('farmResults(recent(D.rows,24)).unpriced.length'),1)
+assert.ok(!screen().includes('data-id="p17"')&&!screen().includes('data-id="p18"'))
+assert.match(screen(),/Мало данных/)
+assert.match(screen(),/Короткая сессия · С кафе/)
+assert.match(screen(),/Оценка автора/)
+assert.match(screen(),/Нижняя граница/)
+assert.match(screen(),/750,5/)
+run('openFarmReport("p10")')
+assert.match(details(),/Первая публикация &lt;script&gt;/)
+assert.match(details(),/https:\/\/albums\.oxygen\.example\/p10-1\.jpg/)
+assert.match(details(),/data-fallback="https:\/\/cdn4\.telesco\.pe\/img\.jpg"/)
+assert.match(details(),/Фото 2 · Сборка/)
+assert.doesNotMatch(details(),/Чужая насадка|Чужой монтаж|Вторая публикация|bad\.example|other\.jpg|<script>/)
+run('openFarmReport("g20")')
+assert.match(details(),/Чужая насадка/)
+assert.doesNotMatch(details(),/Первая публикация|p10-1\.jpg/)
+for (const link of ['javascript:x','file:///c:/foo','https://cdn3.telesco.pe.evil/x',
+  'https://cdn4.telesco.pe@bad.site/foo','https://cdn4.telesco.pe:8080/a',
+  'https://albums.oxygen.example/../../x','https://cdn4.telesco.pe\\@bad.site/foo']) {
+  ctx.remote=link
+  assert.equal(run('photoURL(remote)'),'')
+}
+for (const domain of ['cdn3.telegram-cdn.org','cdn2.telesco.pe','sun8-9.vkuserphoto.ru','sun9-1.userapi.com']) {
+  ctx.remote='https://'+domain+'/photo?v=1'
+  assert.equal(run('photoURL(remote)'),ctx.remote)
+}
+assert.doesNotMatch(run('reportLinks({url:"https://t.me/rr4pepper/31",id:"p32"})'),/href/)
+assert.match(run('pointLabel({xy:"12:22",exact:false})'),/Центр группы/)
+const img={dataset:{fallback:'https://cdn1.telesco.pe/p.jpg'},parentElement:{classList:{add(){}}}}
+ctx.img=img
+run('farmPhotoError(img)')
+assert.equal(img.src,'https://cdn1.telesco.pe/p.jpg')
+assert.equal(img.dataset.fallback,undefined)
+run('farmPhotoError(img)')
+assert.equal(img.hidden,true)
+run('farmMode="manual";chooseFarm(0)')
+assert.match(screen(), /RF4DB вручную/)
+assert.match(screen(), /685/)
+assert.doesNotMatch(screen(), /Первая публикация|Чужая насадка|p10-1\.jpg/)
+run('breakdown("Медное")')
+assert.match(details(), /Свой улов/)
+assert.doesNotMatch(details(), /Первая публикация|Чужая насадка|p10-1\.jpg/)
+run('farmMode="posts";render()')
+receive('error')
+assert.match(get('alerts').innerHTML,/Обновить отчёты не удалось/)
+assert.match(screen(), /data-id="p10"/)
+receive('data{"rows":[]}')
+assert.match(screen(), /data-id="p10"/)
+inject({...payload,rows:[price('p99',10,500)],refresh:{farmSources:[]}})
+assert.match(screen(),/нет сопоставимых результатов/)
+assert.match(get('alerts').innerHTML,/Обновить отчёты не удалось/)
+run('openFarmReport("p10")')
+assert.match(details(), /больше не доступна/)
+inject({...payload,asof:t-86400})
+assert.match(get('alerts').innerHTML,/больше шести часов/)
+inject(payload)
+assert.equal(get('alerts').innerHTML,'')
+assert.equal(settings.get('oxy.goals'),'["Жерех"]')
+assert.equal(settings.get('oxy.cost'),'{"Медное":15}')
+assert.deepEqual(messages,['load','done','auto'])
+console.log('Farm UI: OK · ranking, provenance, labels, gallery, RF4DB, refresh, 6 tabs')
