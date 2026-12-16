@@ -4,6 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 import oxygen as core
+import max_pepper
 from urllib.parse import quote
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 from urllib.error import HTTPError, URLError
@@ -132,6 +133,26 @@ def telegram(old):
     if not result:raise ValueError()
     return result
 
+def max_channel(old):
+    result=FeedRows()
+    candidates=max_pepper.urls(get(max_pepper.CHANNEL,'pepper-max'))
+    if not candidates:raise ValueError('no public MAX posts')
+    for url in candidates:
+        cached=old.get(max_pepper.row_id(url))
+        if cached and cached.get('src')==max_pepper.SOURCE:
+            result.append(cached)
+            continue
+        try:
+            row=max_pepper.report(get(url,''),url)
+            if row:result.append(row)
+        except Exception as exc:
+            result.incomplete=True
+            report_status(max_pepper.SOURCE,type(exc).__name__)
+            if 'max.ru' in blocked_hosts:break
+    if not result:raise ValueError('no readable MAX reports')
+    return result
+
+
 def channels():
     feeds=[('rr4pepper','фарм','Перчик · фарм'),('RussianFishRR4','фарм','Все точки'),
         ('rf4map','фарм','RF4MAP · TG'),('rf4map','час','RF4MAP · час'),
@@ -218,7 +239,7 @@ def cache_photos(d):
     folder.mkdir(parents=True,exist_ok=True)
     wanted={}
     for r in sorted(d['rows'],key=lambda x:(not x.get('earn'),-x['t'])):
-        if not r['farm'] or r['t']<time.time()-14*86400 or not re.fullmatch('[mpgv][0-9]+',r['id']):continue
+        if not r['farm'] or r['t']<time.time()-14*86400 or not re.fullmatch('[mpgvx][0-9]+',r['id']):continue
         for i,_ in enumerate((r.get('photos') or [])[:10]):
             key=r['id']+'-'+str(i)
             for url in photo_versions(r,i)[:2]:
@@ -271,7 +292,7 @@ def cache_photos(d):
             w,h,_=kept[name]
             d['photoCache'].setdefault(key,[]).append({'file':name,'url':url,'width':w,'height':h})
     for path in folder.glob('*.jpg'):
-        if re.fullmatch(r'[mpgv]\d+-\d(?:-[a-f0-9]{16})?\.jpg',path.name) and path.name not in kept and path.stat().st_mtime<time.time()-86400:
+        if re.fullmatch(r'[mpgvx]\d+-\d(?:-[a-f0-9]{16})?\.jpg',path.name) and path.name not in kept and path.stat().st_mtime<time.time()-86400:
             try:path.unlink()
             except OSError:pass
 
@@ -339,8 +360,9 @@ def collect(d):
         except Exception:primary=None
         return [*channels(),('Перчик',primary)]
     known=set(old)
-    with ThreadPoolExecutor(2) as pool:
+    with ThreadPoolExecutor(3) as pool:
         future=pool.submit(read_feeds)
+        max_future=None if initial else pool.submit(max_channel,dict(old))
         tasks=[('RF4MAP',points,0),('Рекорды',stats,1500),('Море',sea,86400),
                ('ФармТроф',weights,86400),('Наживки',book,86400)]
         for key,fn,secs in tasks:
@@ -356,7 +378,11 @@ def collect(d):
             except Exception as exc:
                 errors.append(key)
                 report_status(key,str(exc)[:100])
-        for key,part in future.result():
+        feeds=future.result()
+        if max_future is not None:
+            try:feeds.append((max_pepper.SOURCE,max_future.result()))
+            except Exception:feeds.append((max_pepper.SOURCE,None))
+        for key,part in feeds:
             if part:
                 merge(part)
                 status[key]=now
@@ -383,7 +409,8 @@ def collect(d):
         if count:
             status['Точки']=now
             farm_feeds_ok.add('Точки')
-    d['rows']=sorted([r for r in old.values() if r['src'] in errors or r['t']>now-32*86400],key=lambda r:-r['t'])
+    active_rows=[r for r in old.values() if r['src'] in errors or r['t']>now-32*86400]
+    d['rows']=sorted(max_pepper.remove_crossposts(active_rows),key=lambda r:-r['t'])
     for r in d['rows']:
         apply_verified(enrich(r))
     # A refreshed reference catalog does not make old farm posts fresh.

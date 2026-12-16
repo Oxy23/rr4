@@ -11,7 +11,9 @@ def images(urls):
         url=html.unescape(url)
         try:u=urlsplit(url)
         except ValueError:continue
-        if u.scheme=='https' and re.fullmatch(r'(?:cdn\d+\.(?:telesco\.pe|telegram-cdn\.org)|sun\d+-\d+\.(?:vkuserphoto\.ru|userapi\.com))',u.netloc) and url not in result:
+        existing=re.fullmatch(r'(?:cdn\d+\.(?:telesco\.pe|telegram-cdn\.org)|sun\d+-\d+\.(?:vkuserphoto\.ru|userapi\.com))',u.netloc)
+        max_image=u.netloc=='i.oneme.ru' and u.path=='/i' and re.fullmatch(r'r=[A-Za-z0-9_-]{10,512}',u.query) and not u.fragment
+        if u.scheme=='https' and (existing or max_image) and url not in result:
             result.append(url)
     return result[:10]
 

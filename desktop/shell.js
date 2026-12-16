@@ -4,7 +4,7 @@ let farmHours=read('farmHours',168)
 if(!farmPeriods.some(([n])=>n===farmHours))farmHours=168
 const bridge=window.chrome?.webview
 const tell=message=>bridge?.postMessage(message)
-const links={'Перчик':'https://t.me/s/rr4pepper','Перчик · фарм':'https://t.me/s/rr4pepper?q=фарм',
+const links={'Перчик · MAX':'https://max.ru/rr4pepper','Перчик':'https://t.me/s/rr4pepper','Перчик · фарм':'https://t.me/s/rr4pepper?q=фарм',
  'Все точки':'https://t.me/s/RussianFishRR4','RF4MAP · TG':'https://t.me/s/rf4map','RF4MAP':map+'points',
  'Рекорды':map+'statistics','ФармТроф':ft,'Море':map+'location/17','Наживки':map+'fishes','Точки':map+'points'}
 
@@ -22,6 +22,7 @@ function reportLinks(r){
 }
 
 function photoURL(raw){
+ if(typeof raw==='string'&&/^https:\/\/i\.oneme\.ru\/i\?r=[A-Za-z0-9_-]{10,512}$/.test(raw))return raw
  if(typeof raw!=='string'||!/^https:\/\/(?:cdn\d+\.(?:telesco\.pe|telegram-cdn\.org)|sun\d+-\d+\.(?:vkuserphoto\.ru|userapi\.com))\/[^\s\\]+$/.test(raw))return ''
  return raw
 }
@@ -56,7 +57,7 @@ function farmImage(p,thumb=false){
 }
 
 function photoCacheURL(raw){
- return bridge&&typeof raw==='string'&&/^https:\/\/albums\.oxygen\.example\/[mpgv]\d+-\d(?:-[a-f0-9]{16})?\.jpg$/.test(raw)?raw:''
+ return bridge&&typeof raw==='string'&&/^https:\/\/albums\.oxygen\.example\/[mpgvx]\d+-\d(?:-[a-f0-9]{16})?\.jpg$/.test(raw)?raw:''
 }
 
 function photoSources(raw){
