@@ -109,5 +109,14 @@ def remove_crossposts(rows):
     tg={}
     for r in rows:
         if r['src']=='Перчик' and (k:=key(r)):tg.setdefault(k,[]).append(r)
-    return [r for r in rows if r['src']!=SOURCE or not any(abs(r['t']-p['t'])<=3*3600
-             and (p.get('photos') or not r.get('photos')) for p in tg.get(key(r),[]))]
+    overlays={}
+    result=[]
+    for r in rows:
+        twin=next((p for p in tg.get(key(r),[]) if abs(r['t']-p['t'])<=3*3600),None) if r['src']==SOURCE else None
+        if twin is None:
+            result.append(r)
+        elif not twin.get('photos') and r.get('photos'):
+            # A confirmed mirror may supply its photos, but never lift a
+            # price or let two copies count as two separate catches.
+            overlays.setdefault(twin['id'],r['photos'])
+    return [dict(r,photos=overlays[r['id']]) if r['id'] in overlays else r for r in result]

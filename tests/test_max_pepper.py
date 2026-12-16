@@ -44,7 +44,7 @@ class MaxPepperTests(unittest.TestCase):
         x=m.report(DETAIL,P)
         tg=dict(x,id='p1',src='Перчик',body=BODY.replace('⭐','⭐️'))
         self.assertEqual(m.remove_crossposts([x,tg]),[tg])
-        self.assertEqual(m.remove_crossposts([x,dict(tg,photos=[])]),[x,dict(tg,photos=[])])
+        self.assertEqual(m.remove_crossposts([x,dict(tg,photos=[])]),[tg])
         other=dict(tg,body=BODY+' другой пост')
         self.assertEqual(m.remove_crossposts([x,other]),[x,other])
 
