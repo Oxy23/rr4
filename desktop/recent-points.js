@@ -1,5 +1,5 @@
 // Read-only views over public archive reports. The only persisted user state is local.
-const recentFishingPointLimit=35
+const recentFishingPointLimit=100
 const pointPrefsKey='pointsWorkspace.v1'
 const pointCutoff=asof=>Number.isFinite(asof)&&asof>0?Math.floor(asof):Math.floor(Date.now()/1000)
 function pointPermalink(raw){

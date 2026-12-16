@@ -116,7 +116,7 @@ class Oxygen : Form {
                 throw new Exception("The farm row did not open its original report");
             if(await web.ExecuteScriptAsync("Array.from({length:7},(_,i)=>{nav(i);return document.querySelector('#screen').innerText.trim().length>0&&!document.querySelector('#screen a[href]')}).every(Boolean)")!="true")
                 throw new Exception("One or more screens did not render");
-            if(await web.ExecuteScriptAsync("nav(6); !!document.querySelector('#recent-points') && latestFishingPoints(D.rows,D.asof).length===35 && !document.getElementById('guide-nick') && !Array.from(document.querySelectorAll('#menu button')).some(b=>b.textContent.includes('Профиль')) && typeof miniGuideScreen==='undefined'")!="true")
+            if(await web.ExecuteScriptAsync("nav(6); !!document.querySelector('#recent-points') && latestFishingPoints(D.rows,D.asof).length===100 && document.querySelectorAll('.point-list > .point-card').length===100 && !document.getElementById('guide-nick') && !Array.from(document.querySelectorAll('#menu button')).some(b=>b.textContent.includes('Профиль')) && typeof miniGuideScreen==='undefined'")!="true")
                 throw new Exception("Recent fishing reports did not render");
             if(await web.ExecuteScriptAsync("(() => {const a=document.querySelector('#recent-points .point-list article'); if(!a || !document.querySelector('#points-filter-exact') || document.querySelectorAll('#points-filter-method option').length!==5)return false; pointPreview(a.dataset.id); return !!document.querySelector('#points-side .point-details') && !document.querySelector('#points-side a[href]');})()")!="true")
                 throw new Exception("Fishing points workspace did not open a preview");
