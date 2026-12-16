@@ -75,6 +75,44 @@ class FarmCollectorTests(unittest.TestCase):
         self.assertEqual(transport.call_count,1)
         collector.blocked_hosts.clear()
 
+    def test_telegram_timeouts_keep_first_rf4map_page(self):
+        src='https://rf4map.ru/points'
+        req=[]
+        def fetch(url):
+            req.append(url)
+            if 't.me/' in url:raise TimeoutError('simulated connection timeout')
+            if url==src:return 'fixture'
+            raise ValueError('simulated failed subsequent page')
+        report=dict(id='m1',src='RF4MAP',url=src+'/1',lake='Медное',xy='56:50',
+                    t=1999,note='Отчёт',farm=False)
+        old=dict(report,id='p2',src='Перчик',t=1900)
+        seed={'rows':[old],'sources':{},'asof':100,'errors':[]}
+        with patch.object(collector.core,'get',side_effect=fetch), \
+             patch.object(collector.core,'points',return_value=[report]), \
+             patch.object(collector.core,'stream',return_value=''), \
+             patch.object(collector.time,'time',return_value=2000), \
+             patch.object(collector.time,'sleep'),patch.object(collector,'cache_photos'):
+            d=collector.collect(seed)
+        self.assertEqual(len([u for u in req if 't.me/' in u]),2)
+        self.assertEqual(next(u for u in req if 't.me/' in u),collector.core.TG)
+        self.assertEqual(d['asof'],2000)
+        self.assertEqual(d['refresh']['farmSources'],['RF4MAP'])
+        self.assertEqual({r['id'] for r in d['rows']},{'m1','p2'})
+        self.assertIn('Перчик',d['errors'])
+        self.assertIn('RF4MAP · не все страницы',d['errors'])
+        collector.blocked_hosts.clear()
+        collector.transport_failures.clear()
+
+    def test_telegram_retains_recent_posts_when_archive_page_fails(self):
+        row={'id':'p20','note':'','fish':'Щука','farm':False}
+        html='<div data-post="rr4pepper/20"><div class="tgme_widget_message_text">Улов</div></div>'
+        with patch.object(collector,'deep',True), \
+             patch.object(collector,'get',side_effect=[html,TimeoutError()]), \
+             patch.object(collector.core,'pepper',return_value=[row]):
+            result=collector.telegram({'p20'})
+        self.assertTrue(result.incomplete)
+        self.assertEqual([r['id'] for r in result],['p20'])
+
     def test_offline_does_not_move_snapshot_or_refetch_album(self):
         seed=json.loads((ROOT/'desktop'/'snapshot.json').read_text(encoding='utf8'))
         sample=copy.deepcopy(seed)

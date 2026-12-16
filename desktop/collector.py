@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import oxygen as core
 from urllib.parse import quote
 from urllib.request import build_opener, HTTPRedirectHandler, Request
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from threading import Lock
 from fishing import images,fill_album,photo_versions,restore_album,posts,public_author_handle,enrich,apply_verified
@@ -15,6 +15,8 @@ cache=base.parent/'.probe'
 initial='--initial' in sys.argv
 deep=initial or '--deep' in sys.argv
 blocked_hosts=set()
+transport_failures={}
+TRANSPORT_FAILURE_LIMIT=2
 request_lock=Lock()
 
 def report_status(*parts):
@@ -34,12 +36,26 @@ def get(url,key):
     time.sleep(1.05)
     with request_lock:
         if host in blocked_hosts:raise RuntimeError('Источник ограничил доступ на этом цикле')
-    try:return core.get(url)
+    try:
+        result=core.get(url)
     except HTTPError as exc:
         # Do not keep probing other paths when a host rejects public access.
         if exc.code in (401,403,429):
             with request_lock:blocked_hosts.add(host)
         raise
+    except (URLError,OSError):
+        # A dead host should not consume one connection timeout per feed.
+        with request_lock:
+            transport_failures[host]=transport_failures.get(host,0)+1
+            if transport_failures[host]>=TRANSPORT_FAILURE_LIMIT:
+                blocked_hosts.add(host)
+        raise
+    else:
+        with request_lock:transport_failures.pop(host,None)
+        return result
+
+class FeedRows(list):
+    incomplete=False
 
 def detail(s,example):
     raw=core.stream(s)
@@ -75,7 +91,7 @@ def weights():
     return dict(w=w,ranges=ranges)
 
 def telegram(old):
-    result=[]
+    result=FeedRows()
     def add(s):
         parts=dict(re.findall(r'data-post="rr4pepper/(\d+)"(.*?)(?=data-post="|$)',s,re.S))
         for row in core.pepper(s):
@@ -105,9 +121,14 @@ def telegram(old):
                 add(s)
                 if cursor==ids[0] or (recent and any('p'+x in old for x in ids)):break
                 cursor=ids[0]
-        crawl('',8,True)
-        ids=[int(k[1:]) for k in old if k.startswith('p')]
-        if deep and ids:crawl(str(min(ids)),12,False)
+        try:
+            crawl('',8,True)
+            ids=[int(k[1:]) for k in old if re.fullmatch(r'p[0-9]+',k)]
+            if deep and ids:crawl(str(min(ids)),12,False)
+        except Exception as exc:
+            if not result:raise
+            result.incomplete=True
+            report_status('Перчик: не все страницы',type(exc).__name__)
     if not result:raise ValueError()
     return result
 
@@ -134,17 +155,23 @@ def channels():
             yield name,None
 
 def points():
-    result=[]
+    result=FeedRows()
     for i in range(1,8 if deep else 4):
-        page=get(core.MAP+'points'+('' if i==1 else '?page='+str(i)), 'mp' if i==1 else 'm'+str(i))
-        part=list(core.points(page))
-        raw={str(p['id']):p for c in core.values(core.stream(page),'cluster') for p in c.get('recentPosts',[])}
-        for r in part:
-            r['photos']=images([raw[r['id'][1:]].get('image')])
-            r['exact']=False
+        try:
+            page=get(core.MAP+'points'+('' if i==1 else '?page='+str(i)), 'mp' if i==1 else 'm'+str(i))
+            part=list(core.points(page))
+            raw={str(p['id']):p for c in core.values(core.stream(page),'cluster') for p in c.get('recentPosts',[])}
+            for r in part:
+                r['photos']=images([raw.get(r['id'][1:],{}).get('image')])
+                r['exact']=False
+        except Exception as exc:
+            if not result:raise
+            result.incomplete=True
+            report_status('RF4MAP: не все страницы',type(exc).__name__)
+            break
         if not part:break
         result.extend(part)
-    if not result:raise ValueError()
+    if not result:raise ValueError('no posts')
     return result
 
 class NoRedirect(HTTPRedirectHandler):
@@ -283,7 +310,9 @@ def sea():
 
 def collect(d):
     now=int(time.time())
-    blocked_hosts.clear()
+    with request_lock:
+        blocked_hosts.clear()
+        transport_failures.clear()
     status=d.setdefault('sources',{})
     old={r['id']:r for r in d['rows']}
     errors=[]
@@ -306,10 +335,9 @@ def collect(d):
                 old[r['id']]=r
     def due(k,s):return initial or now-status.get(k,0)>=(300 if deep else s) or k in d.get('errors',[])
     def read_feeds():
-        found=list(channels())
-        try:found.append(('Перчик',telegram(known)))
-        except Exception:found.append(('Перчик',None))
-        return found
+        try:primary=telegram(known)
+        except Exception:primary=None
+        return [*channels(),('Перчик',primary)]
     known=set(old)
     with ThreadPoolExecutor(2) as pool:
         future=pool.submit(read_feeds)
@@ -323,12 +351,17 @@ def collect(d):
                 else:
                     merge(result)
                     farm_feeds_ok.add(key)
+                    if getattr(result,'incomplete',False):errors.append(key+' · не все страницы')
                 status[key]=now
             except Exception as exc:
                 errors.append(key)
                 report_status(key,str(exc)[:100])
         for key,part in future.result():
-            if part:merge(part);status[key]=now;farm_feeds_ok.add(key)
+            if part:
+                merge(part)
+                status[key]=now
+                farm_feeds_ok.add(key)
+                if getattr(part,'incomplete',False):errors.append(key+' · не все страницы')
             else:errors.append(key)
     if 'RF4MAP' in farm_feeds_ok:
         seen=set()

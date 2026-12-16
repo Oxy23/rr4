@@ -12,7 +12,7 @@ function refreshWarning(){
  const errors=D.errors||[], noFeeds=D.refresh?.farmSources?.length===0
  const stale=now()-D.asof>21600
  if(!refreshFailed&&!noFeeds&&!stale&&!errors.length)return ''
- const detail=errors.length?'<details><summary>Недоступные источники · '+errors.length+'</summary>'+e(errors.join(', '))+'</details>':''
+ const detail=errors.length?'<details><summary>Источники с ошибками · '+errors.length+'</summary>'+e(errors.join(', '))+'</details>':''
  const title=refreshFailed||noFeeds?'Обновить отчёты не удалось.':stale?'Снимку больше шести часов.':'Часть источников не обновилась.'
  return '<div class="note">'+title+' Периоды считаются от снимка на '+fmt(D.asof)+' МСК.'+detail+'</div>'
 }
