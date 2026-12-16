@@ -135,7 +135,10 @@ def telegram(old):
 
 def max_channel(old):
     result=FeedRows()
-    candidates=max_pepper.urls(get(max_pepper.CHANNEL,'pepper-max'))
+    page=get(max_pepper.CHANNEL,'pepper-max')
+    inline=list(max_pepper.public_inline_reports(page))
+    if inline:return inline
+    candidates=max_pepper.urls(page)
     if not candidates:raise ValueError('no public MAX posts')
     for url in candidates:
         cached=old.get(max_pepper.row_id(url))

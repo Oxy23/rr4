@@ -49,9 +49,30 @@ def report(page,url):
     full=re.search(r'<div class="description\s+description--full[^"]*"[^>]*>(.*?)</div>',page,re.S)
     meta=re.search(r'<meta property="og:description" content="([^"]*)"\s*/?>',page,re.S)
     body=core.plain(full[1] if full else html.unescape(meta[1]) if meta else '').split('✍')[0].strip()
+    return row(url,data.get('datePublished'),body,data.get('image'))
+
+
+def public_inline_reports(page):
+    # Some public HTML variants render after load. The same response includes
+    # their initial visible post data. Read known literal fields, never JS.
+    quoted=r'"(?:[^"\\]|\\.)*"'
+    head=re.compile(r'link:("'+POST.pattern+r'"),createdAt:('+quoted+r'),updatedAt:'+quoted+r',text:('+quoted+r'),markup:',re.S)
+    matches=list(head.finditer(page))[:10]
+    for i,m in enumerate(matches):
+        try:url,published,body=(json.loads(part) for part in m.groups())
+        except ValueError:continue
+        end=matches[i+1].start() if i+1<len(matches) else min(len(page),m.end()+45000)
+        data=page[m.end():end].split('isForward:',1)[0].split('</script>',1)[0]
+        photos=[{'contentUrl':u} for u in re.findall(r'attachmentType:"PHOTO",url:"(https://i\.oneme\.ru/i\?r=[A-Za-z0-9_-]{10,512})"',data)]
+        body=' '.join(body.split()).split('✍')[0].strip()
+        item=row(url,published,body,photos)
+        if item:yield item
+
+
+def row(url,published,body,raw_images):
     m=re.match(r'#(\w+)@rr4pepper\s*(.*?)📌\s*(.+)',body,re.S|re.I)
     if not m:return None
-    try:t=core.stamp(data['datePublished'])
+    try:t=core.stamp(published)
     except (ValueError,TypeError,KeyError):return None
     tag,title,rest=m.groups()
     loc=re.split('[👤💬💧]',rest,1)[0].strip()
@@ -66,7 +87,6 @@ def report(page,url):
     if re.search(r'\bфарм\w*|💰',title,re.I):
         note=(fish+' · '+note).strip(' ·')
         fish=''
-    raw_images=data.get('image')
     photos=images([x.get('contentUrl') for x in raw_images if isinstance(x,dict)
                    and isinstance(x.get('contentUrl'),str)
                    and re.fullmatch(r'https://i\.oneme\.ru/i\?r=[A-Za-z0-9_-]{10,512}',x['contentUrl'])]

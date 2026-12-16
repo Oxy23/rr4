@@ -18,6 +18,11 @@ DETAIL=('<script type="application/ld+json">'+json.dumps({
     'image':[{'contentUrl':CDN},{'contentUrl':'https://i.oneme.ru.other.example/i?r=test'}]
     })+'</script><div class="description description--full abc">'+BODY+'</div>')
 
+INLINE=('<script>boot({posts:[{id:1,link:'+json.dumps(P)+
+        ',createdAt:"2026-12-16T12:34:03+03:00",updatedAt:"2026-12-16T12:34:03+03:00",text:'+
+        json.dumps(BODY,ensure_ascii=False)+',markup:[],attachment:[{attachmentType:"PHOTO",url:'+
+        json.dumps(CDN)+'}],isForward:false}]});</script>')
+
 
 class MaxPepperTests(unittest.TestCase):
     def test_public_page_keeps_exact_coordinates_and_photos(self):
@@ -27,6 +32,13 @@ class MaxPepperTests(unittest.TestCase):
         self.assertEqual(r['photos'],[CDN])
         self.assertIn('твичинг',r['spot'])
         self.assertIsNone(m.report(DETAIL,P+'other'))
+
+    def test_reads_public_html_variant_without_preview_anchors(self):
+        self.assertEqual(m.urls(INLINE),[])
+        with patch.object(collector,'get',return_value=INLINE) as fetch:
+            r,=collector.max_channel({})
+        fetch.assert_called_once_with(m.CHANNEL,'pepper-max')
+        self.assertEqual((r['xy'],r['photos']),('105:92',[CDN]))
 
     def test_duplicate_only_when_text_matches_and_replacement_has_photos(self):
         x=m.report(DETAIL,P)
@@ -39,8 +51,7 @@ class MaxPepperTests(unittest.TestCase):
     def test_updater_gets_fresh_max_reports_without_telegram(self):
         row=m.report(DETAIL,P)
         def fetch(url,key):
-            if url==m.CHANNEL:return LISTING
-            if url==P:return DETAIL
+            if url==m.CHANNEL:return INLINE
             raise TimeoutError('simulated unavailable Telegram and RF4MAP')
         with patch.object(collector,'get',side_effect=fetch), \
              patch.object(collector.time,'time',return_value=row['t']+60), \
