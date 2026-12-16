@@ -212,3 +212,5 @@ dialog.photo-viewer{padding:0;width:min(1440px,98vw);max-width:98vw;height:min(9
 .point-evidence small,.point-rate small{display:block;color:var(--dim)}
 .point-rate{margin:8px 0;padding-left:9px;border-left:2px solid var(--line)}
 .point-rate b{color:var(--mint)}
+.point-filters .point-method-picker{align-items:center;gap:8px;cursor:default}
+.point-method-picker select{min-width:132px;margin:0}

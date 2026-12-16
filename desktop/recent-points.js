@@ -74,7 +74,8 @@ function pointReadPrefs(){
  return {bookmarks,watches}
 }
 const pointsPrefs=pointReadPrefs()
-const pointsUI={view:'feed',filters:{fresh:false,exact:false,rigPhoto:false,clip:false},panel:'',selected:'',compare:[],historyKey:'',historyLabel:'',historyLimit:24,notice:''}
+const pointsFilterDefaults={method:'',fresh:false,exact:false,rigPhoto:false,clip:false}
+const pointsUI={view:'feed',filters:{...pointsFilterDefaults},panel:'',selected:'',compare:[],historyKey:'',historyLabel:'',historyLimit:24,notice:''}
 function pointSavePrefs(){save(pointPrefsKey,pointsPrefs)}
 function pointResolve(id){
  // Resolve an id or an explicit alias, never a nearby report or a cluster.
@@ -104,7 +105,7 @@ function pointGearPhoto(r){
  return reportPhotos(r).find(p=>/\b(?:rig|tackle)\b|сборк|оснаст|снаст/i.test(p.label))
 }
 function pointFilterRows(rows,filters,asof){
- return rows.filter(r=>(!filters.fresh||r.t>pointCutoff(asof)-21600)&&(!filters.exact||!!pointIdentity(r))&&
+ return rows.filter(r=>(!filters.method||pointReportMethod(r)===filters.method)&&(!filters.fresh||r.t>pointCutoff(asof)-21600)&&(!filters.exact||!!pointIdentity(r))&&
   (!filters.rigPhoto||!!pointGearPhoto(r))&&(!filters.clip||(r.clip!==null&&r.clip!==undefined&&String(r.clip).trim()!=='')))
 }
 function pointsRefresh(focus='',preserveFilter=''){
@@ -128,12 +129,17 @@ function pointsRefreshArchive(){
  if(/^points-(?:filter-|view-|side$)/.test(active))$(active)?.focus?.({preventScroll:true})
 }
 function pointFilter(key,value,id){
- if(!Object.hasOwn(pointsUI.filters,key))return
+ if(!Object.hasOwn(pointsUI.filters,key)||typeof pointsUI.filters[key]!=='boolean')return
  pointsUI.filters[key]=value===true
  pointsRefresh('',id)
 }
+function pointSetMethod(value,id){
+ if(value!==''&&!Object.hasOwn(pointFeedMethods,value))return
+ pointsUI.filters.method=value
+ pointsRefresh('',id)
+}
 function pointClearFilters(){
- Object.keys(pointsUI.filters).forEach(k=>pointsUI.filters[k]=false)
+ pointsUI.filters={...pointsFilterDefaults}
  pointsRefresh()
  $('points-filter-fresh')?.focus?.({preventScroll:true})
 }
@@ -259,11 +265,15 @@ function pointCard(r,compact=false){
 }
 function pointFiltersView(){
  const names=[['fresh','До 6 часов'],['exact','Точные координаты'],['rigPhoto','Есть фото снасти'],['clip','Указана клипса']]
- return '<fieldset class="point-filters"><legend>Быстрые фильтры</legend><div class="point-actions">'+names.map(([key,label])=>
+ const method='<label class="point-method-picker" for="points-filter-method">Способ ловли<select id="points-filter-method" onchange="pointSetMethod(this.value,this.id)">'+
+  [['','Все способы'],['float',pointFeedMethods.float],['spin',pointFeedMethods.spin],['bottom',pointFeedMethods.bottom],['sea',pointFeedMethods.sea]].map(([key,title])=>
+   '<option value="'+e(key)+'"'+(pointsUI.filters.method===key?' selected':'')+'>'+e(title)+'</option>').join('')+'</select></label>'
+ return '<fieldset class="point-filters"><legend>Быстрые фильтры</legend><div class="point-actions">'+method+names.map(([key,label])=>
   '<label><input id="points-filter-'+key+'" type="checkbox" '+(pointsUI.filters[key]?'checked ':'')+
   'onchange="'+e('pointFilter('+JSON.stringify(key)+',this.checked,this.id)')+'">'+e(label)+'</label>').join('')+
   (Object.values(pointsUI.filters).some(Boolean)?pointAction('Сбросить','pointClearFilters',undefined,'subtle'):'')+
-  '</div><small>Время считается от даты снимка. Фото снасти учитывается только при явной подписи к снимку.</small></fieldset>'
+  '</div><small>'+(pointsUI.filters.method?'Показаны только отчёты, где способ удалось определить. ':'')+
+  'Время считается от даты снимка. Фото снасти учитывается только при явной подписи к снимку.</small></fieldset>'
 }
 function pointPreviewPane(r){
  if(!r)return '<p>Этот отчёт больше не доступен в архиве.</p>'
@@ -323,7 +333,9 @@ function recentPointsScreen(){
  const points=pointFilterRows(archive,pointsUI.filters,D.asof).slice(0,recentFishingPointLimit)
  const unread=pointsPrefs.watches.reduce((n,w)=>n+pointNewReports(w,archive).length,0)
  const current=Number.isFinite(D.asof)&&D.asof>0?' · Срез архива: '+e(fmt(D.asof))+' МСК':''
- const body=isFeed?(points.map(r=>pointCard(r)).join('')||'<div class="empty">По этим фильтрам нет публикаций.</div>'):
+ const methodName=pointFeedMethods[pointsUI.filters.method]||''
+ const body=isFeed?(points.map(r=>pointCard(r)).join('')||'<div class="empty">'+
+  (methodName?'В загруженном архиве нет отчётов по этому способу с выбранными фильтрами.':'По этим фильтрам нет публикаций.')+'</div>'):
   pointsUI.view==='saved'?(pointsPrefs.bookmarks.map(x=>pointCard(pointResolve(x.id)||x)).join('')||'<p class="dim">Пока нет закладок. Нажми ☆ у нужной публикации.</p>'):pointWatchCards(archive)
  const active=pointsUI.panel, title=active==='compare'?'Сравнение точек':active==='history'?'История точки':'Быстрый просмотр'
  const pane=active==='compare'?pointComparison():active==='history'?pointHistoryPane():active==='preview'?pointPreviewPane(pointResolve(pointsUI.selected)):
@@ -333,7 +345,7 @@ function recentPointsScreen(){
   ['feed','Лента'],['saved','Закладки · '+pointsPrefs.bookmarks.length],['watch','Отслеживаемые'+(unread?' · +'+unread:'')]
  ].map(([id,label])=>'<button id="points-view-'+id+'" class="'+(pointsUI.view===id?'active':'subtle')+'" aria-pressed="'+(pointsUI.view===id)+'" onclick="'+e(call('pointView',id))+'">'+e(label)+'</button>').join('')+'</div>'+
  pointAction('Сравнить · '+pointsUI.compare.length+'/2','pointCompareOpen',undefined,active==='compare'?'active':'subtle')+'</div>'+
- (isFeed?pointFiltersView()+'<p><small>Публикаций: '+points.length+' (до '+recentFishingPointLimit+')'+current+'</small></p>':'<small>'+current.replace(/^ · /,'')+'</small>')+
+ (isFeed?pointFiltersView()+'<p><small>Публикаций: '+points.length+' (до '+recentFishingPointLimit+')'+(methodName?' · '+e(methodName):'')+current+'</small></p>':'<small>'+current.replace(/^ · /,'')+'</small>')+
  '<p class="point-status" role="status">'+e(pointsUI.notice)+'</p>'+
  '<div class="point-workspace'+(active?' point-has-pane':'')+'"><div class="point-list">'+body+'</div><section id="points-side" class="point-pane" tabindex="-1" aria-label="'+e(title)+'">'+
  '<div class="line point-pane-title"><h3>'+e(title)+'</h3>'+(active?pointAction('Закрыть','pointClosePanel',undefined,'subtle'):'')+'</div>'+pane+'</section></div></section>'
@@ -501,4 +513,53 @@ function pointEarningsPanel(r,addFresh=false){
   (rowBody||'<p class="dim">Мало данных: нет сопоставимых отчётов'+(method?' для способа «'+e(pointMethodLabels[method])+'»':'')+'.</p>')+
   (!rowBody&&data.individualBest!==null?'<p><strong>Лучший отдельный отчёт: '+pointMoney(data.individualBest)+' серебра/ч.</strong> Это не типичный результат.</p>':'')+
   '<small>От 3 отчётов: медиана и средние 50% ставок. Сессии от часа, без оценок, кафе и повторов. Суммы до личных расходов.</small></section>'
+}
+
+// The feed's four-way filter is separate from earnings cohorts.
+const pointFeedMethods={float:'Поплавочная',bottom:'Донная',spin:'Спиннинговая',sea:'Морская'}
+const pointMethodHints={
+ float:/(?<![а-яa-z])(?:поплав(?:оч[а-я]*|ок|ка|ком)|махов[а-я]*|мах(?:ом|овую)?(?![а-я])|болон(?:ск[а-я]*|к[а-я]*)|матчев[а-я]*)(?![а-яa-z])/i,
+ bottom:/(?<![а-яa-z])(?:донн[а-я]*\s+(?:ловл|снаст|оснаст|удоч|удил|монтаж)[а-я]*|донк[а-я]*|фидер[а-я]*|карпов(?:ая|ой|ую|ым|ое|ых|ыми)\s+(?:ловл|удил|оснаст|монтаж|снаст)[а-я]*|пикер[а-я]*|патерностер[а-я]*|волосян[а-я]*|методн[а-я]*\s+оснастк[а-я]*|поп[\s-]?ап|pop[\s-]?up|зиг[\s-]?риг)(?![а-яa-z])/i,
+ spin:/(?<![а-яa-z])(?:спиннинг[а-я]*|джиг[а-я]*|твич[а-я]*|рывков[а-я]*\s+проводк[а-я]*|рыскан[а-я]*|джерк[а-я]*|вэки)(?![а-яa-z])/i,
+ sea:/(?<![а-яa-z])(?:морск[а-я]*\s+(?:ловл[а-я]*|оснастк[а-я]*|монтаж[а-я]*|донк[а-я]*|троллинг[а-я]*)|sea\s+fishing)(?![а-яa-z])/i
+}
+function pointMethodTokens(value){
+ if(typeof value!=='string')return []
+ const s=value.trim().toLowerCase().replaceAll('ё','е')
+ if(/^(?:донная|донное|донный|карповая|карповое)$/.test(s))return ['bottom']
+ // Negative and alternative instructions are not reliable reports of a method.
+ if(/(?:^|[\s,;])(?:не|вместо|пробуйте|лучше\s+попробовать)\s+[^.!?;]{0,28}(?:фидер|донк|поплав|спиннинг|джиг|махов|болон|морск)/.test(s))return []
+ return Object.entries(pointMethodHints).filter(([,pattern])=>pattern.test(s)).map(([key])=>key)
+}
+function pointReportMethod(row){
+ if(!row)return ''
+ // The application's sole marine water is unambiguous. A sea catch does
+ // not appear in the inland filters merely because it used a spinning rod.
+ if(typeof row.lake==='string'&&norm(row.lake)===norm(sea))return 'sea'
+ const structured=pointMethodTokens(row.rig)
+ if(structured.includes('sea'))return 'sea'
+ if(structured.length>1)return ''
+ const declared=new Set()
+ // Marked pop-up hookbait is distinct from loose boilies in groundbait.
+ // Current RF4 float hair rigs do not accept floating pop-up boilies.
+ if(typeof row.bait==='string'&&/(?<![а-яa-z])(?:поп[\s-]?ап|pop[\s-]?up)\s*\d{1,2}(?!\d)/i.test(row.bait))declared.add('bottom')
+ for(const field of [row.note,row.body]){
+  if(typeof field!=='string')continue
+  const s=field.slice(0,8000).toLowerCase().replaceAll('ё','е')
+  // Only identify an explicit setup label, a report about the author's
+  // own fishing, or a method named at the start of the report.
+  const statements=[
+   ...s.matchAll(/(?:способ(?:\s+ловли)?|вид\s+ловли|оснастка|удилище)\s*[:：]\s*([^.!?;\n·]{1,95}?)(?=\s+-\s+[а-я][а-я ]{0,26}:|[.!?;\n·]|$)/g),
+   ...s.matchAll(/(?:^|[.!?;\n]\s*|(?:^|[\s,])(?:я|сам|сама)\s+)(?:ловил[аи]?|ловлю|рыбачил[аи]?|рыбачу|поймал[аи]?)\s+(?:сегодня\s+)?(?:на\s+)?([^.!?,;\n·]{1,65})/g)
+  ].map(m=>m[1])
+  const head=s.match(/^\s*((?:поплавочная|донная|спиннинговая|морская)\s+ловля|фидер|маховая\s+удочка|твичинг|джиг)\s*(?:[.!:;—–·]|$)/)
+  if(head)statements.push(head[1])
+  for(const entry of statements)pointMethodTokens(entry).forEach(key=>declared.add(key))
+  const setup=s.replace(/(?:^|[\s.;])(?:прикорм(?:ка)?|закорм)\s*[:=—-][\s\S]*$/,'')
+  // Recognizable in-game setup settings, not the species, depth, or bait alone.
+  if(/(?<![а-яa-z])спуск(?:\s+поплавка|\s+(?:выставил[аи]?|ставлю)\s*(?:на\s*)?)?\s*(?:[:—–-]\s*)?\d{1,3}(?![\d:])|спуск\s+поплавка|заброс\s+делаю\s+махом|закрывал[аи]?\s+маховую\s+квалификацию|(?:^|[.!?;·]\s*)на\s+махе\s+забрасываю/.test(setup))declared.add('float')
+  if(/(?:^|[.!?;·]\s*)(?:фидер|донка)(?=\s*[,.:;!—–-]|$)|(?:ловил[аи]?|ловлю|кидал[аи]?|закинул[аи]?|забросил[аи]?)\s+[^.!?;·]{0,40}(?:^|\s)на\s+(?:фидер|донк[ауи]|патерностер)|(?:клюнул[аи]?|взял[аи]?|трофей\s+сел|заш[её]л)\s+на\s+[^.!?;·]{0,26}(?:поп[\s-]?ап|pop[\s-]?up)|(?:^|[.!?;·]\s*)(?:наживка\s*:\s*)?[а-яa-z][а-яa-z\s«»"-]{2,36}\s+(?:pop[\s-]?up|поп[\s-]?ап)\s*\d{1,2}(?!\d)/.test(setup))declared.add('bottom')
+ }
+ if(structured.length===1)declared.add(structured[0])
+ return declared.size===1?[...declared][0]:''
 }

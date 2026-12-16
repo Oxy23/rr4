@@ -140,3 +140,38 @@ run('openFarmReport("u1")')
 assert.match(get('inside').innerHTML,/Типичный заработок по точке/)
 assert.match(get('inside').innerHTML,/Средние 50% отчётов: 400–500/)
 console.log('Point evidence: same-point and 24h gates, exact/likely duplicate counts, explicit author counts only, 14d method range and signed/short/cafe exclusions OK')
+
+function classify(fields){
+ ctx.methodExample=fields
+ return run('pointReportMethod(methodExample)')
+}
+assert.equal(classify({lake:'Ахтуба',rig:'Матчевая оснастка'}),'float')
+assert.equal(classify({lake:'Сура',note:'Спуск 185 см; клипса 10–15.'}),'float')
+assert.equal(classify({lake:'Сура',note:'Поймал карпов на поплавок.'}),'float')
+assert.equal(classify({lake:'Медное',rig:'Классический Pop-Up'}),'bottom')
+assert.equal(classify({lake:'Медное',bait:'Клубника Pop-Up 20'}),'bottom')
+assert.equal(classify({lake:'Лосиное',note:'Ловил на фидер с крючком №4.'}),'bottom')
+assert.equal(classify({lake:'Медное',note:'Свежая малина PopUp 20 + малиновый крем. Прикормка: молотая кукуруза.'}),'bottom')
+assert.equal(classify({lake:'Лосиное',note:'В прикорм добавляю молотую кукурузу, свежую малину PopUp 10 (дроблёную).'}),'')
+assert.equal(classify({lake:'Лосиное',body:'Отчёт - Способ ловли: спиннинг - Рыба: окунь'}),'spin')
+assert.equal(classify({lake:'Норвежское море',rig:'Пилкинг, тяжёлый джиг'}),'sea')
+assert.equal(classify({lake:'Медное',rig:'Джиг или фидер'}),'')
+assert.equal(classify({lake:'Медное',note:'Поймал рыбу около донной бровки.',fish:'Карп',bait:'Червь'}),'')
+assert.equal(classify({lake:'Медное',note:'Друг ловил на фидер, я пока не забрасывал.'}),'')
+assert.equal(classify({lake:'Медное',rig:'Не фидер'}),'')
+const mult=[]
+for(let i=0;i<80;i++){
+ mult.push({...precise,id:'filtered-'+i,url:'https://t.me/rr4pepper/'+(301+i),t:t-i*60-1,rig:i<38?'Матчевая':i<77?'Фидер':'Джиг'})
+}
+receive('data'+JSON.stringify({...seed,rows:mult}))
+run('nav(6); pointView("feed"); pointClosePanel(); pointSetMethod("bottom","points-filter-method")')
+assert.match(get('screen').innerHTML,/Публикаций: 35 \(до 35\) · Донная/)
+assert.match(get('screen').innerHTML,/data-id="filtered-38"/)
+assert.match(get('screen').innerHTML,/data-id="filtered-72"/)
+assert.doesNotMatch(get('screen').innerHTML,/data-id="filtered-37"|data-id="filtered-73"/)
+run('pointSetMethod("spin","points-filter-method")')
+assert.match(get('screen').innerHTML,/Публикаций: 3 \(до 35\) · Спиннинговая/)
+run('pointClearFilters()')
+assert.equal(run('pointsUI.filters.method'),'')
+assert.match(get('screen').innerHTML,/data-id="filtered-0"/)
+console.log('Method filter: four exclusive groups, uncertain reports preserved in All, compound filters before the 35 cap and reset OK')
