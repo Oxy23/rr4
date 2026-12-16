@@ -15,6 +15,7 @@ base=Path(__file__).resolve().parent
 cache=base.parent/'.probe'
 initial='--initial' in sys.argv
 deep=initial or '--deep' in sys.argv
+quick=not deep and '--quick' in sys.argv
 blocked_hosts=set()
 transport_failures={}
 TRANSPORT_FAILURE_LIMIT=2
@@ -123,7 +124,7 @@ def telegram(old):
                 if cursor==ids[0] or (recent and any('p'+x in old for x in ids)):break
                 cursor=ids[0]
         try:
-            crawl('',8,True)
+            crawl('',2 if quick else 8,True)
             ids=[int(k[1:]) for k in old if re.fullmatch(r'p[0-9]+',k)]
             if deep and ids:crawl(str(min(ids)),12,False)
         except Exception as exc:
@@ -180,7 +181,7 @@ def channels():
 
 def points():
     result=FeedRows()
-    for i in range(1,8 if deep else 4):
+    for i in range(1,8 if deep else 3 if quick else 4):
         try:
             page=get(core.MAP+'points'+('' if i==1 else '?page='+str(i)), 'mp' if i==1 else 'm'+str(i))
             part=list(core.points(page))
@@ -332,6 +333,8 @@ def sea():
     if len(a)<10 or len(b)<30:raise ValueError('Incomplete marine data')
     return {'zones':a,'sea':b}
 
+SKIP_QUICK={'Рекорды','Море','ФармТроф','Наживки','Точки'}
+
 def collect(d):
     now=int(time.time())
     with request_lock:
@@ -339,7 +342,7 @@ def collect(d):
         transport_failures.clear()
     status=d.setdefault('sources',{})
     old={r['id']:r for r in d['rows']}
-    errors=[]
+    errors=[k for k in d.get('errors',[]) if quick and k in SKIP_QUICK]
     farm_feeds_ok=set()
     def merge(rows):
         for r in rows:
@@ -369,6 +372,7 @@ def collect(d):
         tasks=[('RF4MAP',points,0),('Рекорды',stats,1500),('Море',sea,86400),
                ('ФармТроф',weights,86400),('Наживки',book,86400)]
         for key,fn,secs in tasks:
+            if quick and key in SKIP_QUICK:continue
             if secs and not due(key,secs):continue
             try:
                 result=fn()
@@ -392,7 +396,7 @@ def collect(d):
                 farm_feeds_ok.add(key)
                 if getattr(part,'incomplete',False):errors.append(key+' · не все страницы')
             else:errors.append(key)
-    if 'RF4MAP' in farm_feeds_ok:
+    if not quick and 'RF4MAP' in farm_feeds_ok:
         seen=set()
         count=0
         for r in sorted(old.values(),key=lambda x:(bool(x.get('exact')),-x['t'])):
@@ -421,7 +425,7 @@ def collect(d):
         d['asof']=max(d.get('asof',0),max(status[name] for name in farm_feeds_ok))
     d['refresh']={'attemptedAt':now,'farmSources':sorted(farm_feeds_ok)}
     d['version']=2
-    if not initial and farm_feeds_ok:cache_photos(d)
+    if not initial and not quick and farm_feeds_ok:cache_photos(d)
     d['errors']=errors
     return d
 

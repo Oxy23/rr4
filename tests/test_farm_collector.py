@@ -137,6 +137,34 @@ class FarmCollectorTests(unittest.TestCase):
         self.assertEqual((a['xy'],a['clip'],a['spot'],a['exact']),('52:30',5,'',True))
         self.assertEqual((b['xy'],b['clip'],b['spot'],b['exact']),('',9,'',False))
 
+    def test_quick_refresh_keeps_cache_and_reads_all_report_sources(self):
+        seed=json.loads((ROOT/'desktop'/'snapshot.json').read_text(encoding='utf8'))
+        seed['errors']=['Рекорды']
+        stamp=seed['asof']+100
+        expected_albums=seed['albums']
+        expected_stats=seed['stats']
+        expected_sources=dict(seed['sources'])
+        primary=dict(id='p999999',lake='Медное',src='Перчик',t=stamp-1,
+                     note='',fish='Щука',xy='56:50',farm=False)
+        with patch.object(collector,'quick',True),patch.object(collector.time,'time',return_value=stamp), \
+             patch.object(collector,'points',return_value=[dict(primary,id='m999999',src='RF4MAP')]) as rf, \
+             patch.object(collector,'telegram',return_value=[primary]), \
+             patch.object(collector,'channels',return_value=[('Все точки',[dict(primary,id='g999999',src='Все точки')])]), \
+             patch.object(collector,'max_channel',return_value=[dict(primary,id='x999999',src='Перчик · MAX')]), \
+             patch.object(collector,'get') as detail,patch.object(collector,'stats') as stats, \
+             patch.object(collector,'cache_photos') as album:
+            d=collector.collect(seed)
+        rf.assert_called_once()
+        stats.assert_not_called()
+        detail.assert_not_called()
+        album.assert_not_called()
+        self.assertEqual(d['asof'],stamp)
+        self.assertEqual(set(d['refresh']['farmSources']),{'Все точки','RF4MAP','Перчик','Перчик · MAX'})
+        self.assertEqual(d['albums'],expected_albums)
+        self.assertEqual(d['stats'],expected_stats)
+        self.assertEqual(d['sources'].get('Рекорды'),expected_sources.get('Рекорды'))
+        self.assertIn('Рекорды',d['errors'])
+
     def test_successful_report_advances_archive_cutoff(self):
         seed={'rows':[],'sources':{},'asof':100,'errors':[]}
         report={'id':'p1','src':'Перчик','url':'https://t.me/rr4pepper/1','lake':'Медное','xy':'56:50',

@@ -1,8 +1,10 @@
 const $=id=>document.getElementById(id)
 let D=JSON.parse($('data').textContent)
 const e=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
-const num=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:3}), now=()=>Date.now()/1000
-const fmt=t=>new Date(t*1000).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})
+const numberFormat=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3})
+const dateFormat=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})
+const num=n=>numberFormat.format(n), now=()=>Date.now()/1000
+const fmt=t=>{const d=new Date(t*1000);return Number.isNaN(+d)?d.toString():dateFormat.format(d)}
 const norm=s=>String(s).toLowerCase().replaceAll('ё','е').replace(/[^a-zа-я0-9]/g,'')
 const link=(_url,txt)=>'<span class="source-label">'+e(txt)+'</span>'
 const empty='<div class="empty">Нет подходящих записей. Измени фильтры или период.</div>'
@@ -18,12 +20,25 @@ const sea='Норвежское море',map='https://rf4map.ru/',ft='https://r
 const unique=a=>[...new Set(a)],group=(a,fn)=>{const m=new Map;for(const x of a){let k=fn(x);if(k){if(!m.has(k))m.set(k,[]);m.get(k).push(x)}}return [...m].sort((a,b)=>b[1].length-a[1].length)}
 const lakes=unique(D.w.flatMap(r=>r[3]).concat(D.rows.map(x=>x.lake))).sort((a,b)=>a.localeCompare(b,'ru'))
 let rows=[],duplicates=0
-function dedupe(){rows=[];duplicates=0
-for(const x of D.rows){
- let twin=rows.find(y=>x.src!==y.src&&Math.abs(y.t-x.t)<10800&&x.lake===y.lake&&((x.fish&&norm(x.fish)===norm(y.fish))||(!x.fish&&!y.fish&&x.farm&&y.farm))&&((x.xy&&x.xy===y.xy)||(!x.xy||!y.xy)&&Math.abs(y.t-x.t)<300&&x.fish))
- // A possible repost may affect counts, never fields on the retained post.
- if(twin)duplicates++;else rows.push({...x})
-}
+function dedupe(){
+ rows=[];duplicates=0
+ const buckets=new Map()
+ for(const x of D.rows){
+  // The legacy comparison is unchanged, but only nearby reports of the
+  // same species at the same water can be candidates.
+  const signature=JSON.stringify([x.lake,x.fish?norm(x.fish):x.farm?'@farm':'@unknown'])
+  const bucket=Math.floor(x.t/10800)
+  const key=i=>signature+'|'+i
+  const match=y=>x.src!==y.src&&Math.abs(y.t-x.t)<10800&&
+   ((x.xy&&x.xy===y.xy)||((!x.xy||!y.xy)&&Math.abs(y.t-x.t)<300&&x.fish))
+  const eligible=x.fish||x.farm
+  if(eligible&&[bucket-1,bucket,bucket+1].some(i=>buckets.get(key(i))?.some(match))){duplicates++;continue}
+  rows.push({...x})
+  if(eligible){
+   const k=key(bucket),values=buckets.get(k)
+   if(values)values.push(x);else buckets.set(k,[x])
+  }
+ }
 }
 dedupe()
 const tabs=['Фарм','Сводка','Динамика','Синяк','Море','Турнир','Точки ловли'],titles=['Фарм серебра','Аналитика клёва','Изменения клёва','Редкие трофеи','Норвежское море','Турнирный помощник','Точки ловли']
@@ -46,7 +61,16 @@ function redraw(){
 }
 function render(){$('screen').innerHTML=[farms,summary,trends,rares,marine,contest,recentPointsScreen][tab]()}
 const recent=(a,h=hours)=>a.filter(r=>r.t>D.asof-h*3600&&r.t<=D.asof)
-const match=r=>(!lake||r.lake===lake)&&norm([r.fish,r.xy,r.spot,r.lake,r.bait,r.note].join(' ')).includes(norm(q))
+const searchText=new WeakMap()
+let searchQuery='',searchKey=''
+function match(r){
+ if(lake&&r.lake!==lake)return false
+ if(searchQuery!==q){searchQuery=q;searchKey=norm(q)}
+ if(!searchKey)return true
+ let content=searchText.get(r)
+ if(content===undefined){content=norm([r.fish,r.xy,r.spot,r.lake,r.bait,r.note].join(' '));searchText.set(r,content)}
+ return content.includes(searchKey)
+}
 const list=(a,n=60)=>a.length?a.slice(0,n).map(x=>'<div class="item"><div class="line"><b>'+e(x.fish||'Отчёт о фарме')+
  '</b><small>'+fmt(x.t)+' МСК · '+e(x.src)+'</small></div><div>'+e(x.lake)+'　<span class="up">'+e(pointLabel(x))+'</span> '+e(x.spot)+(x.clip?' · клипса '+e(x.clip)+' м':'')+'</div>'+
  (x.bait?'<p>'+e(x.bait)+'</p>':'')+(x.note?'<p class="dim">'+e(x.note)+'</p>':'')+btn('Открыть отчёт',call('openFarmReport',x.id),'link')+'</div>').join(''):empty

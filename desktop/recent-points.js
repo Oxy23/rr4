@@ -41,7 +41,20 @@ function pointArchive(){
   pointArchiveCache={rows:D.rows,asof:D.asof,value:latestFishingPoints(D.rows,D.asof,Infinity)}
  return pointArchiveCache.value
 }
-const pointHistory=(key,rows=pointArchive())=>key?rows.filter(r=>pointIdentity(r)===key):[]
+function pointHistory(key,rows=pointArchive()){
+ if(!key)return []
+ if(rows!==pointArchiveCache.value)return rows.filter(r=>pointIdentity(r)===key)
+ if(!pointArchiveCache.byPoint){
+  const byPoint=new Map()
+  for(const r of rows){
+   const k=pointIdentity(r)
+   if(!k)continue
+   if(byPoint.has(k))byPoint.get(k).push(r);else byPoint.set(k,[r])
+  }
+  pointArchiveCache.byPoint=byPoint
+ }
+ return pointArchiveCache.byPoint.get(key)||[]
+}
 const pointLimit=80
 const pointText=(v,n=240)=>typeof v==='string'?v.slice(0,n):''
 function pointSnapshot(row){

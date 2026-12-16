@@ -31,17 +31,17 @@ class Oxygen : Form {
         web.DefaultBackgroundColor=BackColor;
         Controls.Add(web);
         Shown+=Init;
-        timer.Tick+=async delegate{await RefreshData(false);};
+        timer.Tick+=async delegate{await RefreshData("");};
     }
     void Send(string msg){
         if(!IsDisposed && web.CoreWebView2!=null)web.CoreWebView2.PostWebMessageAsString(msg);
     }
-    async Task RefreshData(bool deep){
+    async Task RefreshData(string mode){
         if(running||test)return;
         running=true;
         Send("busy");
         try{
-            var info=new ProcessStartInfo(Path.Combine(Root,"Update","Update.exe"),deep?"--deep":""){
+            var info=new ProcessStartInfo(Path.Combine(Root,"Update","Update.exe"),mode){
                 UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Root,WindowStyle=ProcessWindowStyle.Hidden};
             var code=await Task.Run(delegate{
                 using(var p=Process.Start(info)){
@@ -83,10 +83,14 @@ class Oxygen : Form {
                 string msg=e.TryGetWebMessageAsString();
                 if(msg=="load"){
                     var file=Path.Combine(DataDir,"reports.json");
-                    if(!test && File.Exists(file))Send("data"+File.ReadAllText(file));
-                    else Send("seed");
-                }else if(msg=="sync"){await RefreshData(true);}
-                else if(msg=="auto"&&!test){timer.Start();await RefreshData(false);}
+                    try{
+                        if(!test && File.Exists(file))Send("data"+await Task.Run(()=>File.ReadAllText(file)));
+                        else Send("seed");
+                    }catch(IOException ex){Send("error");Log(ex.Message);}
+                    catch(UnauthorizedAccessException ex){Send("error");Log(ex.Message);}
+                }else if(msg=="sync"){await RefreshData("--quick");}
+                else if(msg=="sync-deep"){await RefreshData("--deep");}
+                else if(msg=="auto"&&!test){timer.Start();await RefreshData("--quick");}
                 else if(msg=="done"&&test){await Check();}
             };
             view.Navigate(Home);

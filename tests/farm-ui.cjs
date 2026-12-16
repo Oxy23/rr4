@@ -35,6 +35,33 @@ assert.deepEqual(messages,['load','done','auto'])
 assert.match(screen(), /class="box board"/)
 assert.match(screen(), /Отчёты игроков/)
 assert.doesNotMatch(screen(), /RF4DB|Вставить рейтинг|765432|Старый импорт/i)
+run('about()')
+assert.match(details(),/Подробное обновление/)
+run('sync(); syncDeep()')
+assert.deepEqual(messages.slice(-2),['sync','sync-deep'])
+messages.splice(-2)
+const legacy = source => {
+ const kept=[]
+ const normalized=s=>String(s).toLowerCase().replaceAll('ё','е').replace(/[^a-zа-я0-9]/g,'')
+ for(const x of source){
+  if(!kept.some(y=>x.src!==y.src&&Math.abs(y.t-x.t)<10800&&x.lake===y.lake&&
+   ((x.fish&&normalized(x.fish)===normalized(y.fish))||(!x.fish&&!y.fish&&x.farm&&y.farm))&&
+   ((x.xy&&x.xy===y.xy)||(!x.xy||!y.xy)&&Math.abs(y.t-x.t)<300&&x.fish)))kept.push(x)
+ }
+ return kept.map(x=>x.id)
+}
+assert.deepEqual(JSON.parse(run('JSON.stringify(rows.map(r=>r.id))')),legacy(seed.rows))
+const sample = [
+ {id:'a',t:10805,lake:'Медное',xy:'56:50',src:'A',fish:'Ёрш'},
+ {id:'b',t:10795,lake:'Медное',xy:'56:50',src:'B',fish:'Ерш'},
+ {id:'c',t:10790,lake:'Медное',xy:'',src:'B',fish:'Ерш'},
+ {id:'d',t:10504,lake:'Медное',xy:'',src:'B',fish:'Ерш'},
+ {id:'e',t:10300,lake:'Медное',xy:'56:50',src:'A',fish:'' ,farm:true},
+ {id:'f',t:10299,lake:'Медное',xy:'56:50',src:'B',fish:'' ,farm:true},
+ {id:'g',t:10300,lake:'Медное',xy:'',src:'B',fish:'' ,farm:true}
+]
+assert.deepEqual(JSON.parse(run('(()=>{const saved=D.rows; D.rows='+JSON.stringify(sample)+
+ ';dedupe();const ids=JSON.stringify(rows.map(r=>r.id));D.rows=saved;dedupe();return ids})()')),legacy(sample))
 assert.equal(run('tabs.join(",")'),'Фарм,Сводка,Динамика,Синяк,Море,Турнир,Точки ловли')
 for (let i=0;i<7;i++) {
   run('nav('+i+')')
